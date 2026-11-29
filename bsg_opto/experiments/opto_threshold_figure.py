@@ -488,7 +488,7 @@ def draw_network_schematic(ax):
     op_box = FancyBboxPatch((0.42, 1.54), 3.92, 0.90, boxstyle='round,pad=0.06,rounding_size=0.25',
                             fc='#FCE0E0', ec=c_op, lw=0.9)
     ax.add_patch(op_box)
-    ax.text(2.38, 1.99, '10% ChR2 (n = 10)', ha='center', va='center', fontsize=4.7,
+    ax.text(2.38, 1.99, '10% ChR2 (n = 10)', ha='center', va='center', fontsize=3.75,
             fontweight='bold', color=c_op)
 
     i_box = FancyBboxPatch((6.64, 1.35), 4.36, 2.48, boxstyle='round,pad=0.14,rounding_size=0.40',
@@ -555,22 +555,22 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
         ax_nerves.append(fig.add_axes([x0, 0.754, r1_w, 0.055]))
     ax_rcbar = fig.add_axes([0.916, 0.818, 0.011, 0.136])
 
-    # Row 2 (y in [0.536, 0.692]): 2 spacious phase-space heatmaps (e, f) + shared colorbar
-    ax_e = fig.add_axes([0.105, 0.536, 0.345, 0.154])
-    ax_f = fig.add_axes([0.535, 0.536, 0.355, 0.154])
-    ax_hcbar = fig.add_axes([0.906, 0.536, 0.012, 0.154])
+    # Row 2 (y in [0.536, 0.692]): 2 heatmaps (e, f) + shared colorbar + 500-shuffle distributions (g)
+    ax_e = fig.add_axes([0.084, 0.536, 0.228, 0.154])
+    ax_f = fig.add_axes([0.356, 0.536, 0.236, 0.154])
+    ax_hcbar = fig.add_axes([0.602, 0.536, 0.011, 0.154])
+    ax_j = fig.add_axes([0.718, 0.536, 0.246, 0.154])
 
-    # Row 3 (y in [0.278, 0.432]): drive curves (g), Hopf boundary (h), Jacobian spectrum (i)
+    # Row 3 (y in [0.278, 0.432]): drive curves (h), Hopf boundary (i), Jacobian spectrum (j)
     # Shared 1x2 legend floats cleanly in the open band y in [0.452, 0.478]
     ax_g = fig.add_axes([0.076, 0.278, 0.246, 0.154])
     ax_h = fig.add_axes([0.402, 0.278, 0.246, 0.154])
     ax_i = fig.add_axes([0.728, 0.278, 0.222, 0.154])
 
-    # Row 4 (y in [0.050, 0.202]): 500-shuffle distributions (j), linear-response scatter (k), predictor bar chart (l)
-    ax_j = fig.add_axes([0.076, 0.050, 0.226, 0.152])
-    ax_k = fig.add_axes([0.370, 0.050, 0.214, 0.152])
-    ax_kcbar = fig.add_axes([0.592, 0.050, 0.010, 0.152])
-    ax_l = fig.add_axes([0.812, 0.050, 0.158, 0.152])
+    # Row 4 (y in [0.050, 0.202]): spacious linear-response scatter (k) + predictor bar chart (l)
+    ax_k = fig.add_axes([0.086, 0.050, 0.342, 0.152])
+    ax_kcbar = fig.add_axes([0.438, 0.050, 0.011, 0.152])
+    ax_l = fig.add_axes([0.662, 0.050, 0.296, 0.152])
 
     # =========================================================================
     # Panel a: Network schematic & normalized ChR2 photocurrent kinetics
@@ -714,20 +714,20 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     amps_e = data['amps_e']
     des_tick_labels = ['0.1', '0.3', '0.5', '0.7', '1.0 (step)', 'var. $\\varphi$']
     ax_e.set_xticks(range(amps_e.size))
-    ax_e.set_xticklabels([f'{int(a)}' for a in amps_e], fontsize=5.6)
+    ax_e.set_xticklabels([f'{int(a)}' for a in amps_e], fontsize=5.1)
     ax_e.set_yticks(range(len(des_tick_labels)))
-    ax_e.set_yticklabels(des_tick_labels, fontsize=5.5)
+    ax_e.set_yticklabels(des_tick_labels, fontsize=5.0)
     ax_e.set_xlabel('Peak photocurrent $I_{\\max}$', labelpad=2.2)
-    ax_e.set_ylabel('Desensitization ($I_{\\mathrm{ss}}/I_{\\mathrm{peak}}$)', labelpad=2.2)
-    ax_e.set_title('Rest ($D = 0$): no rhythm across all regimes', fontsize=6.3, pad=5.0)
+    ax_e.set_ylabel('Desensitization ($I_{\\mathrm{ss}}/I_{\\mathrm{peak}}$)', labelpad=2.0)
+    ax_e.set_title('Rest ($D = 0$): no rhythm across all regimes', fontsize=5.8, pad=5.0)
     ax_e.spines['top'].set_visible(True); ax_e.spines['right'].set_visible(True)
     ax_e.spines['top'].set_linewidth(0.55); ax_e.spines['right'].set_linewidth(0.55)
     for r in range(e_mean.shape[0]):
         for c in range(e_mean.shape[1]):
             ax_e.text(c, r, f'{e_mean[r, c]:.2f}', ha='center', va='center',
-                      fontsize=4.9, color='#F2E9FA')
+                      fontsize=4.25, color='#F2E9FA')
     ax_e.text(0.50, -0.235, f'All regimes: SD $\\leq$ {e_mean.max():.2f} sp/s, max Re $\\lambda$ = {e_lam_max_all:.2f} < 1',
-              transform=ax_e.transAxes, ha='center', va='top', fontsize=5.0, color='#444444', style='italic')
+              transform=ax_e.transAxes, ha='center', va='top', fontsize=4.45, color='#444444', style='italic')
 
     drives = data['drives']
     amps_fg = data['amps_fg']
@@ -742,34 +742,36 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     ax_f.contour(X_c, Y_c, mat_f[:, 1:], levels=[2.0], colors=['white'],
                  linestyles=['--'], linewidths=[0.95])
     ax_f.set_xticks(range(len(x_labs_fg)))
-    ax_f.set_xticklabels(x_labs_fg, fontsize=5.6)
+    ax_f.set_xticklabels(x_labs_fg, fontsize=5.0)
     ax_f.set_yticks([0, 4, 8, 12, 16, 20])
     ax_f.set_xlabel('Peak photocurrent $I_{\\max}$', labelpad=2.2)
-    ax_f.set_ylabel('Background tonic drive $D$', labelpad=2.2)
-    ax_f.set_title('Desensitizing ChR2 (var. light $\\varphi$)', fontsize=6.3, pad=5.0)
+    ax_f.set_ylabel('Background tonic drive $D$', labelpad=2.0)
+    ax_f.set_title('Desensitizing ChR2 (var. light $\\varphi$)', fontsize=5.9, pad=5.0)
     ax_f.spines['top'].set_visible(True); ax_f.spines['right'].set_visible(True)
     ax_f.spines['top'].set_linewidth(0.55); ax_f.spines['right'].set_linewidth(0.55)
-    ax_f.text(7.35, 14.0, '$D_{\\mathrm{th}}$', color='#80DEEA', fontsize=5.7,
+    ax_f.text(7.35, 14.0, '$D_{\\mathrm{th}}$', color='#80DEEA', fontsize=5.3,
               ha='right', va='bottom', fontweight='bold')
-    ax_f.text(4.1, 9.5, 'SD = 2 sp/s', color='white', fontsize=5.1, ha='center', va='center')
+    ax_f.text(4.1, 9.5, 'SD = 2 sp/s', color='white', fontsize=4.65, ha='center', va='center')
 
     cb_h = fig.colorbar(im_e, cax=ax_hcbar)
-    cb_h.set_label('Unlit amplitude (rate SD, sp/s)', fontsize=6.2, labelpad=2.8)
+    cb_h.set_label('Unlit amplitude (sp/s)', fontsize=5.7, labelpad=2.2)
     cb_h.set_ticks([0.2, 1, 2, 4, 6, 8.7])
     cb_h.set_ticklabels(['0.2', '1', '2', '4', '6', '8.7'])
-    cb_h.ax.tick_params(labelsize=5.5, length=2, width=0.5)
+    cb_h.ax.tick_params(labelsize=5.1, length=1.8, width=0.5)
     cb_h.outline.set_linewidth(0.5)
     cb_h.ax.axhline(2.0, color='white', ls='--', lw=0.9)
 
     # =========================================================================
-    # Row 3: Panels g, h, i (Drive curves, Hopf boundary, Complex spectrum)
+    # Row 3: Panels h, i, j (Drive curves, Hopf boundary, Complex spectrum)
     # =========================================================================
     curve_defs = [
         ('ctrl',        data['ctrl_osc'],       data['ctrl_lam'],       COL_CTRL, '-', 1.45, 'No laser (tonic $D$ only)'),
         ('var_des_40',  data['osc_var_des_40'], data['lam_var_des_40'], COL_VAR,  '-', 1.40, 'Var. light + desens. ($I_{\\max}=40$)'),
     ]
 
-    ax_g.axvspan(10.0, 13.5, color='#FDE8E8', alpha=0.80, lw=0, zorder=0)
+    COL_NEAR_BG = '#F6D365'  # soft warm amber — cleanly distinct from crimson laser curve & grey shades
+    COL_NEAR_TX = '#8A5A00'  # dark ochre label
+    ax_g.axvspan(10.0, 13.5, color=COL_NEAR_BG, alpha=0.28, lw=0, zorder=0)
     ax_g.axvline(13.5, color='#777777', ls=':', lw=0.75, zorder=1)
     ax_g.axhline(2.0, color='#999999', ls='--', lw=0.6, alpha=0.8, zorder=1)
     legend_handles = []
@@ -784,7 +786,7 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     ax_g.set_xlabel('Background tonic drive $D$', labelpad=2.2)
     ax_g.set_ylabel('Unlit amplitude (rate SD, sp/s)', labelpad=2.2)
     ax_g.set_title('Near-threshold gating of rhythmicity', fontsize=6.3, pad=4.5)
-    ax_g.text(11.75, 9.25, 'Near\nthresh.', ha='center', va='top', fontsize=5.1, color='#9E2A2B')
+    ax_g.text(11.75, 9.25, 'Near\nthresh.', ha='center', va='top', fontsize=5.1, fontweight='bold', color=COL_NEAR_TX)
     ax_g.text(13.85, -0.05, '$D_{\\mathrm{th}}$', ha='left', va='bottom', fontsize=5.1, color='#555555')
     ax_g.annotate('$D=20$\nref.', xy=(19.95, 8.69), xytext=(16.1, 8.70),
                   ha='center', va='center', fontsize=5.2, color=COL_CTRL,
@@ -794,7 +796,7 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
                ncol=2, frameon=False, fontsize=5.5, columnspacing=1.55,
                handlelength=1.8, handletextpad=0.45, labelspacing=0.22)
 
-    ax_h.axvspan(10.0, 13.5, color='#FDE8E8', alpha=0.80, lw=0, zorder=0)
+    ax_h.axvspan(10.0, 13.5, color=COL_NEAR_BG, alpha=0.28, lw=0, zorder=0)
     ax_h.axhspan(1.0, 1.18, color='#EAECEF', alpha=0.65, lw=0, zorder=0)
     ax_h.axhline(1.0, color='#222222', ls='--', lw=0.8, zorder=2)
     ax_h.axvline(13.5, color='#777777', ls=':', lw=0.75, zorder=1)
@@ -954,15 +956,15 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     add_panel_label_xy(fig, 0.712, 0.968, 'd')
 
     add_panel_label_xy(fig, 0.015, 0.702, 'e')
-    add_panel_label_xy(fig, 0.478, 0.702, 'f')
+    add_panel_label_xy(fig, 0.314, 0.702, 'f')
+    add_panel_label_xy(fig, 0.662, 0.702, 'g')
 
-    add_panel_label_xy(fig, 0.015, 0.440, 'g')
-    add_panel_label_xy(fig, 0.354, 0.440, 'h')
-    add_panel_label_xy(fig, 0.684, 0.440, 'i')
+    add_panel_label_xy(fig, 0.015, 0.440, 'h')
+    add_panel_label_xy(fig, 0.354, 0.440, 'i')
+    add_panel_label_xy(fig, 0.684, 0.440, 'j')
 
-    add_panel_label_xy(fig, 0.015, 0.212, 'j')
-    add_panel_label_xy(fig, 0.324, 0.212, 'k')
-    add_panel_label_xy(fig, 0.678, 0.212, 'l')
+    add_panel_label_xy(fig, 0.015, 0.212, 'k')
+    add_panel_label_xy(fig, 0.505, 0.212, 'l')
 
     os.makedirs(out_dir, exist_ok=True)
     pdf_path = os.path.join(out_dir, 'Figure1_opto_threshold.pdf')

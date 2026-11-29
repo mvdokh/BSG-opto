@@ -49,7 +49,7 @@ import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 import matplotlib.patheffects as pe
 from matplotlib.offsetbox import AnchoredOffsetbox, DrawingArea, HPacker, TextArea
-from matplotlib.patches import Circle
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch
 from scipy.stats import spearmanr
 
 from bsg_opto.config import NetworkConfig, NeuronConfig, RESULTS_DIR
@@ -301,8 +301,52 @@ def run_benchmark(n_models: int, workers: int, cache_path: str) -> dict:
 
 
 # =============================================================================
-# 2. Publication Benchmark Figure (Single 6-Panel Figure a-f)
+# 2. Publication Benchmark Figure (Single 7-Panel Figure a-g)
 # =============================================================================
+def _draw_bsg_schematic(ax):
+    """Balanced E/I network schematic matching Figure 1a (without optogenetic ChR2 subset)."""
+    ax.set_xlim(-0.2, 11.4)
+    ax.set_ylim(-0.1, 5.4)
+    ax.set_aspect('equal', adjustable='box')
+    ax.axis('off')
+
+    c_E = '#D95F43'
+    c_I = '#3B6EA5'
+
+    e_box = FancyBboxPatch((0.20, 1.15), 4.36, 2.38, boxstyle='round,pad=0.14,rounding_size=0.40',
+                           fc='#FDF1ED', ec=c_E, lw=0.95)
+    ax.add_patch(e_box)
+    ax.text(2.38, 2.72, 'Excitatory (E)', ha='center', va='center', fontsize=5.3,
+            fontweight='bold', color='#8C2D19')
+    ax.text(2.38, 1.98, '$N = 100$', ha='center', va='center', fontsize=4.9, color='#555555')
+
+    i_box = FancyBboxPatch((6.64, 1.15), 4.36, 2.38, boxstyle='round,pad=0.14,rounding_size=0.40',
+                           fc='#EEF4FB', ec=c_I, lw=0.95)
+    ax.add_patch(i_box)
+    ax.text(8.82, 2.72, 'Inhibitory (I)', ha='center', va='center', fontsize=5.3,
+            fontweight='bold', color='#1F456E')
+    ax.text(8.82, 1.98, '$N = 100$', ha='center', va='center', fontsize=4.9, color='#555555')
+
+    arr_ei = FancyArrowPatch((4.66, 2.78), (6.54, 2.78), connectionstyle='arc3,rad=-0.26',
+                             arrowstyle='-|>,head_length=3.1,head_width=1.8', lw=0.9, color=c_E)
+    arr_ie = FancyArrowPatch((6.54, 1.85), (4.66, 1.85), connectionstyle='arc3,rad=-0.26',
+                             arrowstyle='-|>,head_length=3.1,head_width=1.8', lw=0.9, color=c_I)
+    ax.add_patch(arr_ei)
+    ax.add_patch(arr_ie)
+    ax.text(5.60, 3.46, '$C = 0.1$', ha='center', va='center', fontsize=4.9, color='#333333')
+    ax.text(5.60, 1.16, '$g = 1$', ha='center', va='center', fontsize=4.9, color='#333333')
+
+    ax.text(5.60, 4.98, 'Global tonic drive $D$ (1–20)', ha='center', va='center',
+            fontsize=5.35, fontweight='bold', color='#1A1A1A')
+    ax.annotate('', xy=(2.45, 3.74), xytext=(4.85, 4.64),
+                arrowprops=dict(arrowstyle='-|>', lw=0.8, color='#333333', shrinkA=0, shrinkB=0))
+    ax.annotate('', xy=(8.75, 3.74), xytext=(6.35, 4.64),
+                arrowprops=dict(arrowstyle='-|>', lw=0.8, color='#333333', shrinkA=0, shrinkB=0))
+
+    ax.text(5.60, 0.25, 'Random Dale $W$ ($W_{\\mathrm{rad}} = 1.0$, $\\tau_V = 50$ ms)',
+            ha='center', va='center', fontsize=4.55, color='#555555', style='italic')
+
+
 def build_figure(data: dict, out_dir: str):
     configure_publication_style()
     drives = data['drives']                  # 1..20
@@ -330,13 +374,15 @@ def build_figure(data: dict, out_dir: str):
 
     fig = plt.figure(figsize=(7.20, 6.45))
 
-    # Row 1 (compact top row, y in [0.748, 0.962]):
-    #   a: Oscillation amplitude across D = 1..20 (n = 1,000 models)
-    #   b: Fraction of models rhythmic vs D + onset threshold D_th histogram
-    ax_a = fig.add_axes([0.075, 0.748, 0.375, 0.214])
-    ax_b = fig.add_axes([0.535, 0.748, 0.430, 0.214])
+    # Row 1 (y in [0.748, 0.962]):
+    #   a: Original BSG network schematic (no ChR2 subset)
+    #   b: Oscillation amplitude across D = 1..20 (n = 1,000 models)
+    #   c: Fraction of models rhythmic vs D + onset threshold D_th histogram
+    ax_schem = fig.add_axes([0.016, 0.758, 0.246, 0.194])
+    ax_a = fig.add_axes([0.326, 0.748, 0.292, 0.214])
+    ax_b = fig.add_axes([0.684, 0.748, 0.284, 0.214])
 
-    # Row 2 (middle, y in [0.418, 0.658]): 3 archetype rasters + nerves at D = 20 (panel c)
+    # Row 2 (middle, y in [0.418, 0.658]): 3 archetype rasters + nerves at D = 20 (panel d)
     c_x = [0.075, 0.378, 0.680]
     c_w = 0.256
     ax_cr, ax_cn = [], []
@@ -346,71 +392,78 @@ def build_figure(data: dict, out_dir: str):
     ax_ccb = fig.add_axes([0.946, 0.502, 0.011, 0.156])
 
     # Row 3 (bottom, y in [0.088, 0.328]):
-    #   d: Leading eigenvalue (Re lam_1, |Im lam_1|) map of all 1,000 models
-    #   e: Temporal vs static spatial rate SD at D = 20
-    #   f: Distribution of oscillation frequency at D = 20
+    #   e: Leading eigenvalue (Re lam_1, |Im lam_1|) map of all 1,000 models
+    #   f: Temporal vs static spatial rate SD at D = 20
+    #   g: Distribution of oscillation frequency at D = 20
     ax_d = fig.add_axes([0.075, 0.088, 0.218, 0.240])
     ax_dcb = fig.add_axes([0.299, 0.088, 0.010, 0.240])
     ax_e = fig.add_axes([0.425, 0.088, 0.218, 0.240])
     ax_f = fig.add_axes([0.734, 0.088, 0.226, 0.240])
 
     # =========================================================================
-    # Panel a: Oscillation amplitude (temporal rate SD) across D = 1..20 (n = 1,000)
+    # Panel a: Original BSG network schematic
+    # =========================================================================
+    _draw_bsg_schematic(ax_schem)
+    fig.text(0.139, 0.9728, 'Balanced Sequence Generator (BSG)',
+             ha='center', va='baseline', fontsize=6.0, color='#1A1A1A')
+
+    # =========================================================================
+    # Panel b: Oscillation amplitude (temporal rate SD) across D = 1..20 (n = 1,000)
     # =========================================================================
     COL_REF = '#D97706'
     p50 = np.median(osc, axis=0)
     ax_a.axhline(2.0, color='#888888', ls=(0, (2.5, 2.0)), lw=0.65, alpha=0.85, zorder=1)
-    ax_a.text(1.35, 2.22, 'Rhythmic threshold (2 sp/s)', fontsize=4.6, color='#666666', va='bottom', ha='left')
+    ax_a.text(1.35, 2.22, 'Rhythmic threshold (2 sp/s)', fontsize=4.35, color='#666666', va='bottom', ha='left')
 
-    ax_a.plot(drives, p50, color=COL_MAIN, lw=1.65, marker='o', ms=2.2, ls='-',
+    ax_a.plot(drives, p50, color=COL_MAIN, lw=1.60, marker='o', ms=2.0, ls='-',
               label=f'All models (median, $n={n_models:,}$)', zorder=5)
-    ax_a.plot(drives, np.median(osc[is_cplx_lead], axis=0), color=COL_CPLX, lw=1.4, ls='-',
-              label=f'Complex $\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational; $n={is_cplx_lead.sum()}$)', zorder=4)
-    ax_a.plot(drives, np.median(osc[is_real_lead], axis=0), color=COL_REAL, lw=1.4, ls='-',
-              label=f'Real $\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational; $n={is_real_lead.sum()}$)', zorder=4)
-    ax_a.plot(drives, osc[0], color=COL_REF, lw=1.35, ls=(0, (3.0, 1.5)),
+    ax_a.plot(drives, np.median(osc[is_cplx_lead], axis=0), color=COL_CPLX, lw=1.35, ls='-',
+              label=f'Complex $\\lambda_1$ (rotational; $n={is_cplx_lead.sum()}$)', zorder=4)
+    ax_a.plot(drives, np.median(osc[is_real_lead], axis=0), color=COL_REAL, lw=1.35, ls='-',
+              label=f'Real $\\lambda_1$ (non-rotational; $n={is_real_lead.sum()}$)', zorder=4)
+    ax_a.plot(drives, osc[0], color=COL_REF, lw=1.30, ls=(0, (3.0, 1.5)),
               label='Reference seed 1', zorder=6)
 
     ax_a.set_xlim(1, 20.3); ax_a.set_ylim(-0.3, 10.6)
     ax_a.set_xticks([1, 5, 10, 15, 20]); ax_a.set_yticks([0, 2, 4, 6, 8, 10])
     ax_a.set_xlabel('Global tonic drive $D$', labelpad=2.2)
-    ax_a.set_ylabel('Oscillation amplitude (rate SD, sp/s)', labelpad=2.2)
-    ax_a.set_title(f'Oscillation amplitude across {n_models:,} random BSG networks ($D = 1\\text{{–}}20$)', fontsize=6.4, pad=5)
-    ax_a.legend(loc='upper left', frameon=False, fontsize=4.65, handlelength=2.3, labelspacing=0.25)
+    ax_a.set_ylabel('Oscillation amplitude (rate SD, sp/s)', labelpad=2.0)
+    ax_a.set_title(f'Amplitude across {n_models:,} networks ($D = 1\\text{{–}}20$)', fontsize=6.0, pad=5)
+    ax_a.legend(loc='upper left', frameon=False, fontsize=4.25, handlelength=2.0, labelspacing=0.22)
 
     # =========================================================================
-    # Panel b: % rhythmic networks vs D + onset drive D_th distribution
+    # Panel c: % rhythmic networks vs D + onset drive D_th distribution
     # =========================================================================
     pct_ge2 = 100.0 * (osc >= 2.0).mean(axis=0)
     pct_ge5 = 100.0 * (osc >= 5.0).mean(axis=0)
     pct_ge2_cplx = 100.0 * (osc[is_cplx_lead] >= 2.0).mean(axis=0)
     pct_ge2_real = 100.0 * (osc[is_real_lead] >= 2.0).mean(axis=0)
 
-    ax_b.plot(drives, pct_ge2, color=COL_MAIN, lw=1.6, marker='o', ms=2.3, ls='-',
-              label='All models (rate SD $\\geq 2$ sp/s)')
-    ax_b.plot(drives, pct_ge5, color='#6E7785', lw=1.15, ls=(0, (3.0, 1.5)), marker='s', ms=1.9,
-              label='Strong rhythm (rate SD $\\geq 5$ sp/s)')
-    ax_b.plot(drives, pct_ge2_cplx, color=COL_CPLX, lw=1.35, ls='-',
-              label='Complex $\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational)')
-    ax_b.plot(drives, pct_ge2_real, color=COL_REAL, lw=1.35, ls='-',
-              label='Real $\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational)')
+    ax_b.plot(drives, pct_ge2, color=COL_MAIN, lw=1.55, marker='o', ms=2.1, ls='-',
+              label='All models (SD $\\geq 2$ sp/s)')
+    ax_b.plot(drives, pct_ge5, color='#6E7785', lw=1.10, ls=(0, (3.0, 1.5)), marker='s', ms=1.7,
+              label='Strong rhythm (SD $\\geq 5$ sp/s)')
+    ax_b.plot(drives, pct_ge2_cplx, color=COL_CPLX, lw=1.30, ls='-',
+              label='Complex $\\lambda_1$ (rotational)')
+    ax_b.plot(drives, pct_ge2_real, color=COL_REAL, lw=1.30, ls='-',
+              label='Real $\\lambda_1$ (non-rotational)')
 
     ax_b.set_xlim(1, 20.3); ax_b.set_ylim(-2, 105)
     ax_b.set_xticks([1, 5, 10, 15, 20]); ax_b.set_yticks([0, 25, 50, 75, 100])
     ax_b.set_xlabel('Global tonic drive $D$', labelpad=2.2)
-    ax_b.set_ylabel('Rhythmic networks (%)', labelpad=2.2)
-    ax_b.set_title('Fraction of random networks oscillating vs. tonic drive', fontsize=6.4, pad=5)
-    ax_b.legend(loc='upper left', frameon=False, fontsize=4.75, handlelength=2.3, labelspacing=0.22)
+    ax_b.set_ylabel('Rhythmic networks (%)', labelpad=2.0)
+    ax_b.set_title('Fraction oscillating vs. tonic drive', fontsize=6.0, pad=5)
+    ax_b.legend(loc='upper left', frameon=False, fontsize=4.25, handlelength=2.0, labelspacing=0.20)
 
     # Annotate exact D = 20 fractions right on all 4 curves (cleanly separated)
     ax_b.text(19.9, pct_ge2_cplx[-1] + 2.0, f'{pct_ge2_cplx[-1]:.1f}%', ha='right', va='bottom',
-              fontsize=5.2, fontweight='bold', color=COL_CPLX)
+              fontsize=4.85, fontweight='bold', color=COL_CPLX)
     ax_b.text(19.9, pct_ge2[-1] + 2.2, f'{pct_ge2[-1]:.1f}%', ha='right', va='bottom',
-              fontsize=5.2, fontweight='bold', color=COL_MAIN)
+              fontsize=4.85, fontweight='bold', color=COL_MAIN)
     ax_b.text(19.9, pct_ge5[-1] + 2.2, f'{pct_ge5[-1]:.1f}%', ha='right', va='bottom',
-              fontsize=5.2, fontweight='bold', color='#5A6270')
+              fontsize=4.85, fontweight='bold', color='#5A6270')
     ax_b.text(19.9, pct_ge2_real[-1] - 3.0, f'{pct_ge2_real[-1]:.1f}%', ha='right', va='top',
-              fontsize=5.2, fontweight='bold', color=COL_REAL)
+              fontsize=4.85, fontweight='bold', color=COL_REAL)
 
     # Clean inset showing onset drive D_th histogram cleanly lifted above y = 0 curves
     d_th_list = []
@@ -419,16 +472,16 @@ def build_figure(data: dict, out_dir: str):
         if hits.size:
             d_th_list.append(drives[hits[0]])
     d_th_arr = np.asarray(d_th_list)
-    ax_ins = fig.add_axes([0.592, 0.798, 0.140, 0.074])
+    ax_ins = fig.add_axes([0.716, 0.794, 0.098, 0.072])
     ax_ins.hist(d_th_arr, bins=np.arange(8.5, 21.5, 1.0), color=COL_MAIN, alpha=0.88, edgecolor='white', lw=0.45)
     ax_ins.axvline(np.median(d_th_arr), color='#111111', ls='--', lw=0.85,
                    path_effects=[pe.withStroke(linewidth=1.7, foreground='white')], zorder=5)
     ax_ins.set_xlim(9, 20.5)
     ax_ins.set_xticks([10, 15, 20])
     ax_ins.set_yticks([])
-    ax_ins.tick_params(labelsize=4.9, length=1.8, width=0.5)
-    ax_ins.set_xlabel('$D$ at rhythmicity onset', fontsize=4.8, labelpad=1.2)
-    ax_ins.set_title(f'Med. $D = {np.median(d_th_arr):.0f}$', fontsize=5.0, pad=2.0)
+    ax_ins.tick_params(labelsize=4.5, length=1.6, width=0.5)
+    ax_ins.set_xlabel('$D$ at onset', fontsize=4.5, labelpad=1.0)
+    ax_ins.set_title(f'Med. $D = {np.median(d_th_arr):.0f}$', fontsize=4.65, pad=1.8)
 
     # =========================================================================
     # Panel c: 3 Archetype realizations at D = 20 (raster + nerve, 2-8 s window)
@@ -592,13 +645,14 @@ def build_figure(data: dict, out_dir: str):
               transform=ax_f.transAxes, ha='right', va='top', fontsize=4.85, color='#1A1A1A',
               bbox=dict(boxstyle='round,pad=0.24', fc='white', alpha=0.92, ec='#CCCCCC', lw=0.45))
 
-    # Panel letters a-f
+    # Panel letters a-g
     add_panel_label_xy(fig, 0.015, 0.968, 'a')
-    add_panel_label_xy(fig, 0.482, 0.968, 'b')
-    add_panel_label_xy(fig, 0.015, 0.672, 'c')
-    add_panel_label_xy(fig, 0.015, 0.342, 'd')
-    add_panel_label_xy(fig, 0.376, 0.342, 'e')
-    add_panel_label_xy(fig, 0.680, 0.342, 'f')
+    add_panel_label_xy(fig, 0.270, 0.968, 'b')
+    add_panel_label_xy(fig, 0.630, 0.968, 'c')
+    add_panel_label_xy(fig, 0.015, 0.672, 'd')
+    add_panel_label_xy(fig, 0.015, 0.342, 'e')
+    add_panel_label_xy(fig, 0.376, 0.342, 'f')
+    add_panel_label_xy(fig, 0.680, 0.342, 'g')
 
     pdf_path = os.path.join(out_dir, 'BSG_1000_model_benchmark.pdf')
     png_path = os.path.join(out_dir, 'BSG_1000_model_benchmark.png')
@@ -673,17 +727,19 @@ def save_stats_and_caption(data: dict, out_dir: str):
     # Write official markdown caption (.md as requested)
     md_caption = f"""**Fig. 1 | Characterization of oscillation amplitude, fixed-point failures, and oscillation frequency across 1,000 random realizations of the original BSG model.**
 
-**a**, Population oscillation amplitude—quantified as the mean temporal standard deviation (s.d.) of neuronal firing rate in spikes per second (sp/s) across all $N = 200$ neurons over a 6 s steady-state window after 2 s burn-in—as a function of uniform global tonic drive $D = 1\\text{{–}}20$ across $n = 1{{,}}000$ independent random balanced Dale networks ($N = 200$, 100 E / 100 I, $C = 0.1$, $g = 1.0$, nominal spectral radius $W_{{\\mathrm{{radius}}}} = 1.0$, $\\tau_V = 50$ ms, transfer-function midpoint $V_{{\\mathrm{{th}}}} = 20$, gain $= 1.2$, $f_{{\\max}} = 50$ sp/s above midpoint, noise $= 4.0$). Note that temporal rate s.d. (sp/s) measures how strongly neuronal firing rates swing up and down over time (oscillation amplitude), whereas oscillation frequency (cycles per second, Hz) is shown separately in **c** and **f**. Solid black curve with markers shows the overall median across all 1,000 networks (reaching {p50_20:.2f} sp/s at $D = 20$); solid red and solid blue curves show the medians of networks with complex leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational dominant mode; $n = {is_cplx.sum()}$, {100*is_cplx.mean():.1f}%) versus purely real leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational dominant mode; $n = {is_real.sum()}$, {100*is_real.mean():.1f}%); dashed amber curve marks the original reference network (`seed = 1`); horizontal dashed grey line marks the 2 sp/s rhythmicity threshold.
+**a**, Schematic of the original Balanced Sequence Generator (BSG; Lindén et al., 2022): a sparse random Dale-law recurrent network ($N = 200$: 100 excitatory [E], 100 inhibitory [I]; pairwise connection probability $C = 0.1$, inhibitory-to-excitatory weight ratio $g = 1.0$, nominal spectral radius $W_{{\\mathrm{{rad}}}} = 1.0$, $\\tau_V = 50$ ms, transfer-function midpoint $V_{{\\mathrm{{th}}}} = 20$, gain $= 1.2$, $f_{{\\max}} = 50$ sp/s above midpoint, noise $= 4.0$) driven by uniform global tonic drive $D = 1\\text{{–}}20$.
 
-**b**, Percentage of random networks exhibiting rhythmic firing (temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, solid black; strong rhythm $\\mathrm{{s.d.}} \\ge 5$ sp/s, dashed grey) across $D = 1\\text{{–}}20$. At $D = 20$, {100*rhy20.mean():.1f}% ({rhy20.sum()}/1,000) of all networks oscillate above 2 sp/s and {100*str20.mean():.1f}% ({str20.sum()}/1,000) exceed 5 sp/s: {100*(osc20[is_cplx]>=2).mean():.1f}% of complex-$\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational) networks oscillate (red) versus only {100*(osc20[is_real]>=2).mean():.1f}% of real-$\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational) networks (blue). Inset: distribution of onset tonic drive $D_{{\\mathrm{{th}}}}$ (first drive with temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, $n = {d_th.size}$ networks; median $D_{{\\mathrm{{th}}}} = {np.median(d_th):.0f}$).
+**b**, Population oscillation amplitude—quantified as the mean temporal standard deviation (s.d.) of neuronal firing rate in spikes per second (sp/s) across all $N = 200$ neurons over a 6 s steady-state window after 2 s burn-in—as a function of uniform global tonic drive $D = 1\\text{{–}}20$ across $n = 1{{,}}000$ independent random BSG networks. Note that temporal rate s.d. (sp/s) measures oscillation amplitude, whereas oscillation frequency (cycles per second, Hz) is shown separately in **d** and **g**. Solid black curve with markers shows the overall median across all 1,000 networks (reaching {p50_20:.2f} sp/s at $D = 20$); solid red and solid blue curves show the medians of networks with complex leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational dominant mode; $n = {is_cplx.sum()}$, {100*is_cplx.mean():.1f}%) versus purely real leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational dominant mode; $n = {is_real.sum()}$, {100*is_real.mean():.1f}%); dashed amber curve marks the original reference network (`seed = 1`); horizontal dashed grey line marks the 2 sp/s rhythmicity threshold.
 
-**c**, Representative phase-sorted population firing-rate rasters (top, in sp/s) and antagonist flexor/extensor motor-nerve readouts (bottom; shared scale, 2–8 s steady state) at $D = 20$ illustrating three dynamical archetypes, with coloured dots following each title indicating membership in the groups from **a** and **b** (red: complex $\\lambda_1$; grey: strong rhythm $\\mathrm{{s.d.}} \\ge 5$ sp/s; amber: reference `seed = 1`; blue: real $\\lambda_1$): the classic reference oscillator (`seed = {ex_seeds[0]}`, $\\lambda_1 = {ex_lam1[0].real:.2f} \\pm {abs(ex_lam1[0].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[0]:.2f}$ sp/s, oscillation frequency $f = {ex_freq[0]:.2f}$ Hz), a faster complex-mode oscillator (`seed = {ex_seeds[1]}`, $\\lambda_1 = {ex_lam1[1].real:.2f} \\pm {abs(ex_lam1[1].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[1]:.2f}$ sp/s, $f = {ex_freq[1]:.2f}$ Hz), and a purely real leading-eigenvalue realization trapped in a static non-oscillatory fixed point (`seed = {ex_seeds[2]}`, $\\lambda_1 = {ex_lam1[2].real:.2f}$, amplitude $\\mathrm{{s.d.}} = {ex_sd[2]:.2f}$ sp/s).
+**c**, Percentage of random networks exhibiting rhythmic firing (temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, solid black; strong rhythm $\\mathrm{{s.d.}} \\ge 5$ sp/s, dashed grey) across $D = 1\\text{{–}}20$. At $D = 20$, {100*rhy20.mean():.1f}% ({rhy20.sum()}/1,000) of all networks oscillate above 2 sp/s and {100*str20.mean():.1f}% ({str20.sum()}/1,000) exceed 5 sp/s: {100*(osc20[is_cplx]>=2).mean():.1f}% of complex-$\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational) networks oscillate (red) versus only {100*(osc20[is_real]>=2).mean():.1f}% of real-$\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational) networks (blue). Inset: distribution of onset tonic drive $D_{{\\mathrm{{th}}}}$ (first drive with temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, $n = {d_th.size}$ networks; median $D_{{\\mathrm{{th}}}} = {np.median(d_th):.0f}$).
 
-**d**, Leading connectivity eigenvalue $(\\mathrm{{Re}}\\,\\lambda_1, |\\mathrm{{Im}}\\,\\lambda_1|)$ of each of the 1,000 random matrices $W$, coloured by temporal rate s.d. (sp/s) at $D = 20$. Networks whose rightmost eigenvalue lands on the real axis ($\\mathrm{{Im}}\\,\\lambda_1 = 0$) predominantly undergo a non-oscillatory pitchfork-like instability rather than a Hopf oscillation.
+**d**, Representative phase-sorted population firing-rate rasters (top, in sp/s) and antagonist flexor/extensor motor-nerve readouts (bottom; shared scale, 2–8 s steady state) at $D = 20$ illustrating three dynamical archetypes, with coloured dots following each title indicating membership in the groups from **b** and **c** (red: complex $\\lambda_1$; grey: strong rhythm $\\mathrm{{s.d.}} \\ge 5$ sp/s; amber: reference `seed = 1`; blue: real $\\lambda_1$): the classic reference oscillator (`seed = {ex_seeds[0]}`, $\\lambda_1 = {ex_lam1[0].real:.2f} \\pm {abs(ex_lam1[0].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[0]:.2f}$ sp/s, oscillation frequency $f = {ex_freq[0]:.2f}$ Hz), a faster complex-mode oscillator (`seed = {ex_seeds[1]}`, $\\lambda_1 = {ex_lam1[1].real:.2f} \\pm {abs(ex_lam1[1].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[1]:.2f}$ sp/s, $f = {ex_freq[1]:.2f}$ Hz), and a purely real leading-eigenvalue realization trapped in a static non-oscillatory fixed point (`seed = {ex_seeds[2]}`, $\\lambda_1 = {ex_lam1[2].real:.2f}$, amplitude $\\mathrm{{s.d.}} = {ex_sd[2]:.2f}$ sp/s).
 
-**e**, Temporal firing-rate s.d. (oscillation amplitude, sp/s) versus spatial s.d. of time-averaged neuronal rates (sp/s) at $D = 20$, separating true rhythmic oscillators (high temporal s.d.) from static heterogeneous fixed-point states (low temporal s.d. $< 2$ sp/s but elevated spatial rate s.d., median {np.median(sp_sd[is_real, -1]):.2f} sp/s among real-$\\lambda_1$ networks).
+**e**, Leading connectivity eigenvalue $(\\mathrm{{Re}}\\,\\lambda_1, |\\mathrm{{Im}}\\,\\lambda_1|)$ of each of the 1,000 random matrices $W$, coloured by temporal rate s.d. (sp/s) at $D = 20$. Networks whose rightmost eigenvalue lands on the real axis ($\\mathrm{{Im}}\\,\\lambda_1 = 0$) predominantly undergo a non-oscillatory pitchfork-like instability rather than a Hopf oscillation.
 
-**f**, Distribution of simulated peak oscillation frequencies (cycles per second, Hz; 0.167 Hz FFT bin width) at $D = 20$ across all rhythmic BSG networks ($n = {rhy20.sum()}$, temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s); vertical dashed line marks the median. Because $\\tau_V = 50$ ms and random Dale matrices yield modest $|\\mathrm{{Im}}\\,\\lambda_1|$, the original BSG model oscillates strictly in a slow regime (median {np.median(f_rhy):.2f} Hz, mean {f_rhy.mean():.2f} $\\pm$ {f_rhy.std():.2f} Hz, maximum {f_rhy.max():.2f} Hz across all 1,000 models), never approaching fast mammalian licking frequencies (6–8 Hz).
+**f**, Temporal firing-rate s.d. (oscillation amplitude, sp/s) versus spatial s.d. of time-averaged neuronal rates (sp/s) at $D = 20$, separating true rhythmic oscillators (high temporal s.d.) from static heterogeneous fixed-point states (low temporal s.d. $< 2$ sp/s but elevated spatial rate s.d., median {np.median(sp_sd[is_real, -1]):.2f} sp/s among real-$\\lambda_1$ networks).
+
+**g**, Distribution of simulated peak oscillation frequencies (cycles per second, Hz; 0.167 Hz FFT bin width) at $D = 20$ across all rhythmic BSG networks ($n = {rhy20.sum()}$, temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s); vertical dashed line marks the median. Because $\\tau_V = 50$ ms and random Dale matrices yield modest $|\\mathrm{{Im}}\\,\\lambda_1|$, the original BSG model oscillates strictly in a slow regime (median {np.median(f_rhy):.2f} Hz, mean {f_rhy.mean():.2f} $\\pm$ {f_rhy.std():.2f} Hz, maximum {f_rhy.max():.2f} Hz across all 1,000 models), never approaching fast mammalian licking frequencies (6–8 Hz).
 """
     with open(os.path.join(out_dir, 'BSG_1000_model_benchmark_caption.md'), 'w') as fh:
         fh.write(md_caption)

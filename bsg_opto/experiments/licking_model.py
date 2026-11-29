@@ -160,8 +160,8 @@ def _run_ablation_case(spec: dict, n_seeds: int = 30) -> tuple[np.ndarray, np.nd
     tau_V = spec.get('tau_V', 50.0)
     gain = spec.get('gain', 1.2)
     use_rot = spec.get('use_rot', False)
-    W_bulk = spec.get('W_bulk', 0.58)
-    rot_alpha = spec.get('rot_alpha', 0.68)
+    W_bulk = spec.get('W_bulk', 0.65)
+    rot_alpha = spec.get('rot_alpha', 0.50)
     rot_psi = spec.get('rot_psi_deg', 40.0)
 
     T = 5000
@@ -217,8 +217,8 @@ def run_all_simulations(n_models: int, workers: int, cache_path: str) -> dict:
         ('Denser conn. only\n($C$=0.25, $\\tau_V$=50 ms)',         dict(N=200, C=0.25, tau_V=50.0, gain=1.2, use_rot=False)),
         ('Higher gain only\n(gain=2.0, $\\tau_V$=50 ms)',          dict(N=200, C=0.10, tau_V=50.0, gain=2.0, use_rot=False)),
         ('Faster $\\tau_V$ only\n($\\tau_V$=18 ms, random $W$)',   dict(N=200, C=0.10, tau_V=18.0, gain=1.2, use_rot=False)),
-        ('Rotational $W$ only\n($\\alpha$=0.68, $\\psi$=40°, $\\tau_V$=50 ms)', dict(N=300, C=0.15, tau_V=50.0, gain=1.2, use_rot=True)),
-        ('Licking BSG\n($N$=300, $C$=0.15, rot. $W$, $\\tau_V$=18 ms)', dict(N=300, C=0.15, tau_V=18.0, gain=1.2, use_rot=True)),
+        ('Rotational $W$ only\n($\\alpha$=0.5, $\\psi$=40°, $\\tau_V$=50 ms)', dict(N=l_cfg.N, C=l_cfg.C, tau_V=50.0, gain=1.2, use_rot=True, W_bulk=l_cfg.W_bulk, rot_alpha=l_cfg.rot_alpha)),
+        (f'Licking BSG\n($N$={l_cfg.N}, $C$={l_cfg.C}, rot. $W$, $\\tau_V$=18 ms)', dict(N=l_cfg.N, C=l_cfg.C, tau_V=18.0, gain=1.2, use_rot=True, W_bulk=l_cfg.W_bulk, rot_alpha=l_cfg.rot_alpha)),
     ]
     abl_labels = [s[0] for s in ablation_specs]
     abl_sd = np.empty((len(ablation_specs), 30))
@@ -299,6 +299,7 @@ def run_all_simulations(n_models: int, workers: int, cache_path: str) -> dict:
     g_sd = np.empty((gains.size, 20))
     freqs_g = np.fft.rfftfreq(2000, d=2e-3)
     band_g = (freqs_g >= 1.0) & (freqs_g <= 20.0); fb_g = freqs_g[band_g]
+    sub_g = np.arange(0, l_cfg.N, max(1, l_cfg.N // 30))
     for s in range(20):
         W = generate_W_licking(seed=s + 1, **cfg_dict).astype(np.float32)
         for gi, gn_val in enumerate(gains):
@@ -306,7 +307,7 @@ def run_all_simulations(n_models: int, workers: int, cache_path: str) -> dict:
             V = np.zeros(l_cfg.N, dtype=np.float32); R = np.zeros(l_cfg.N, dtype=np.float32)
             a = np.float32(1.0 / l_neuron.tau_V)
             sR = np.zeros(l_cfg.N); sR2 = np.zeros(l_cfg.N)
-            rec = np.empty((30, 2000), dtype=np.float32); rp = 0
+            rec = np.empty((sub_g.size, 2000), dtype=np.float32); rp = 0
             for t in range(1, 5000):
                 I = W @ R + np.float32(20.0) + np.float32(4.0) * rng.standard_normal(l_cfg.N).astype(np.float32)
                 V += a * (I - V)
@@ -314,7 +315,7 @@ def run_all_simulations(n_models: int, workers: int, cache_path: str) -> dict:
                 if t >= 1000:
                     sR += R; sR2 += R.astype(np.float64) ** 2
                     if (t - 1000) % 2 == 0 and rp < 2000:
-                        rec[:, rp] = R[::10]; rp += 1
+                        rec[:, rp] = R[sub_g]; rp += 1
             mR = sR / 4000.0
             g_sd[gi, s] = float(np.sqrt(np.maximum(sR2 / 4000.0 - mR ** 2, 0.0)).mean())
             psd = np.mean(np.abs(np.fft.rfft(rec - rec.mean(1, keepdims=True), axis=1)) ** 2, axis=0)[band_g]
@@ -385,6 +386,7 @@ def _compute_selective_gain_mod(n_seeds: int = 10) -> tuple[np.ndarray, np.ndarr
         mod_sort = np.argsort(im_sens)
 
         Wf = W.astype(np.float32)
+        sub_s = np.arange(0, N, max(1, N // 30))
         for mi, m_val in enumerate(mod_idxs):
             gn = np.full(N, 1.2, dtype=np.float32)
             gn[mod_sort[:k_mod]] -= np.float32(m_val)
@@ -392,7 +394,7 @@ def _compute_selective_gain_mod(n_seeds: int = 10) -> tuple[np.ndarray, np.ndarr
             rng = np.random.default_rng(4000 + s * 20 + mi)
             V = np.zeros(N, dtype=np.float32); R = np.zeros(N, dtype=np.float32)
             sR = np.zeros(N); sR2 = np.zeros(N)
-            rec = np.empty((30, 2000), dtype=np.float32); rp = 0
+            rec = np.empty((sub_s.size, 2000), dtype=np.float32); rp = 0
             for t in range(1, 5000):
                 I = Wf @ R + np.float32(20.0) + np.float32(4.0) * rng.standard_normal(N).astype(np.float32)
                 V += a * (I - V)
@@ -402,7 +404,7 @@ def _compute_selective_gain_mod(n_seeds: int = 10) -> tuple[np.ndarray, np.ndarr
                 if t >= 1000:
                     sR += R; sR2 += R.astype(np.float64) ** 2
                     if (t - 1000) % 2 == 0 and rp < 2000:
-                        rec[:, rp] = R[::10]; rp += 1
+                        rec[:, rp] = R[sub_s]; rp += 1
             mR = sR / 4000.0
             sel_sd[mi, s] = float(np.sqrt(np.maximum(sR2 / 4000.0 - mR ** 2, 0.0)).mean())
             psd = np.mean(np.abs(np.fft.rfft(rec - rec.mean(1, keepdims=True), axis=1)) ** 2, axis=0)[band_g]
@@ -410,93 +412,99 @@ def _compute_selective_gain_mod(n_seeds: int = 10) -> tuple[np.ndarray, np.ndarr
     return mod_idxs, sel_freq, sel_sd
 
 
-def _compute_wbulk_sweep(n_seeds: int = 20) -> dict:
-    """Quantify why W_bulk = 0.58 is needed: eigenvalues, onset D_th, and rest opto stability."""
+def _compute_homeostatic_comparison(n_seeds: int = 20) -> dict:
+    """Compare Original BSG, unscaled Licking BSG (W_bulk=1.0), and homeostatically scaled Licking BSG.
+
+    Quantifies (1) tonic-drive activation curves across D = 0..20, (2) total excitatory synaptic
+    weight per neuron (homeostatic balance), and (3) rest optogenetic false triggers at D = 0.
+    """
+    from spinalsim import generate_W_dale_by_radius
     from bsg_opto.opsin import draw_variable_light
     from bsg_opto.analysis import unlit_mean
 
     t0 = time.time()
     l_cfg = LickingNetworkConfig()
     N, Ne = l_cfg.N, l_cfg.N_exc
-    wb_vals = np.array([0.35, 0.42, 0.48, 0.54, 0.58, 0.65, 0.75, 0.85, 1.00, 1.15], dtype=np.float64)
-    drives = np.arange(0, 21, 1, dtype=np.float32)  # 0..20 (21 drives)
-    n_wb, n_d = wb_vals.size, drives.size
+    drives = np.arange(0, 21, 1, dtype=np.float32)  # 0..20
+    n_d = drives.size
 
-    # Unit-scale rotational Dale W matrices (W_bulk = 1.0) across n_seeds
+    W_orig = [generate_W_dale_by_radius(200, 0.10, 0.5, 1.0, 1.0, s + 1) for s in range(n_seeds)]
     W_unit = [generate_W_licking(N=N, C=l_cfg.C, frac_inh=l_cfg.frac_inh, g=l_cfg.g,
                                  W_bulk=1.0, rot_alpha=l_cfg.rot_alpha,
                                  rot_psi_deg=l_cfg.rot_psi_deg, seed=s + 1)
               for s in range(n_seeds)]
-    re1_unit = np.empty(n_seeds)
-    re_bulk_unit = np.empty(n_seeds)
-    for s in range(n_seeds):
-        ev = np.linalg.eigvals(W_unit[s])
-        re_sorted = np.sort(ev.real)[::-1]
-        re1_unit[s] = re_sorted[0]
-        re_bulk_unit[s] = re_sorted[2]  # edge of random bulk excluding the complex-conjugate rotational pair
+    W_cal = [W * l_cfg.W_bulk for W in W_unit]
 
-    wb_re1 = np.outer(wb_vals, re1_unit)         # (n_wb, n_seeds)
-    wb_re_bulk = np.outer(wb_vals, re_bulk_unit) # (n_wb, n_seeds)
+    hc_totE_orig = np.array([W[W > 0].sum() / W.shape[0] for W in W_orig], dtype=np.float64)
+    hc_totE_w1   = np.array([W[W > 0].sum() / W.shape[0] for W in W_unit], dtype=np.float64)
+    hc_totE_cal  = np.array([W[W > 0].sum() / W.shape[0] for W in W_cal],  dtype=np.float64)
 
-    # Fast batched drive sweep: for each seed & W_bulk, simulate all 21 drives simultaneously via (N, N) @ (N, 21)
-    wb_dth = np.full((n_wb, n_seeds), np.nan, dtype=np.float64)
-    wb_rhy20 = np.zeros((n_wb, n_seeds), dtype=np.float64)
-    a = np.float32(1.0 / 18.0)
-    ns = np.float32(4.0)
-    D_row = drives[None, :]  # (1, 21)
-
-    for s in range(n_seeds):
-        Wf_unit = W_unit[s].astype(np.float32)
-        for wi, wb in enumerate(wb_vals):
-            Wf = Wf_unit * np.float32(wb)
-            rng = np.random.default_rng(7000 + s * 20 + wi)
-            V = np.zeros((N, n_d), dtype=np.float32)
-            R = np.zeros((N, n_d), dtype=np.float32)
-            sR = np.zeros((N, n_d), dtype=np.float64)
-            sR2 = np.zeros((N, n_d), dtype=np.float64)
+    def _drive_curves(W_list, tau_V: float, seed_base: int):
+        N_m = W_list[0].shape[0]
+        a = np.float32(1.0 / tau_V)
+        ns = np.float32(4.0)
+        D_row = drives[None, :]
+        f20, f50, i20, i50 = np.float32(20.0), np.float32(50.0), np.float32(1.2 / 20.0), np.float32(1.2 / 50.0)
+        sd_mat = np.empty((len(W_list), n_d), dtype=np.float64)
+        for s, W in enumerate(W_list):
+            Wf = W.astype(np.float32)
+            rng = np.random.default_rng(seed_base + s)
+            V = np.zeros((N_m, n_d), dtype=np.float32)
+            R = np.zeros((N_m, n_d), dtype=np.float32)
+            sR = np.zeros((N_m, n_d), dtype=np.float64)
+            sR2 = np.zeros((N_m, n_d), dtype=np.float64)
             for t in range(3500):
-                I = Wf @ R + D_row + ns * rng.standard_normal((N, n_d)).astype(np.float32)
+                I = Wf @ R + D_row + ns * rng.standard_normal((N_m, n_d), dtype=np.float32)
                 V += a * (I - V)
-                x = V - np.float32(20.0)
-                R = np.float32(20.0) + np.where(
-                    x <= 0.0,
-                    np.float32(20.0) * np.tanh(np.float32(1.2) * x / np.float32(20.0)),
-                    np.float32(50.0) * np.tanh(np.float32(1.2) * x / np.float32(50.0)),
-                )
+                x = V - f20
+                m = x <= 0.0
+                R = f20 + np.where(m, f20, f50) * np.tanh(np.where(m, i20, i50) * x)
                 if t >= 1000:
-                    sR += R
-                    sR2 += R.astype(np.float64) ** 2
+                    sR += R; sR2 += R.astype(np.float64) ** 2
             mR = sR / 2500.0
-            sd_by_d = np.sqrt(np.maximum(sR2 / 2500.0 - mR ** 2, 0.0)).mean(axis=0)  # (21,)
-            wb_rhy20[wi, s] = 1.0 if sd_by_d[-1] >= 2.0 else 0.0
-            hit = np.where(sd_by_d >= 2.0)[0]
-            if hit.size > 0:
-                wb_dth[wi, s] = float(drives[hit[0]])
+            sd_mat[s] = np.sqrt(np.maximum(sR2 / 2500.0 - mR ** 2, 0.0)).mean(axis=0)
+        return sd_mat
 
-    # Rest optogenetic leak test at D = 0 (10% E, I_max = 80, desensitizing ChR2, 20 draws on seed 1)
+    hc_sd_orig = _drive_curves(W_orig, 50.0, 7100)
+    hc_sd_w1   = _drive_curves(W_unit, 18.0, 7200)
+    hc_sd_cal  = _drive_curves(W_cal,  18.0, 7300)
+
+    # Rest optogenetic false-trigger test at D = 0 (10% E, I_max = 80, desensitizing ChR2, 20 draws)
     proto = ProtocolConfig(T=4000, stim_on=1000, stim_off=3500)
     chr2 = ChR2Config(i_max=80.0, desensitize=True)
-    neuron = licking_neuron_config()
-    cols, ops = [], []
-    for s in range(20):
-        op, phi = draw_variable_light(Ne, int(round(0.10 * Ne)), s)
-        cols.append(dict(base=0.0, op=op, phi=phi, i_max=80.0))
-        ops.append(op)
-    ext = make_batched_ext(N, cols, proto, chr2, light=True)
-    wb_opto_d0_sd = np.empty((n_wb, 20), dtype=np.float64)
-    for wi, wb in enumerate(wb_vals):
-        out = simulate_batch(W_unit[0] * wb, proto.T, ext, len(cols), neuron=neuron,
-                             seed=42, windows={'on': (1500, 3500)}, snap_cols=(), dtype=np.float32)
-        wb_opto_d0_sd[wi] = [unlit_mean(out['on']['sd'][:, k], ops[k]) for k in range(20)]
 
-    print(f'[lick] W_bulk sweep finished ({time.time() - t0:.1f}s)', flush=True)
+    def _rest_opto_test(W_mat, neuron_cfg):
+        Nm = W_mat.shape[0]
+        Nem = Nm // 2
+        cols, ops = [], []
+        for s in range(20):
+            op, phi = draw_variable_light(Nem, int(round(0.10 * Nem)), s)
+            cols.append(dict(base=0.0, op=op, phi=phi, i_max=80.0))
+            ops.append(op)
+        ext = make_batched_ext(Nm, cols, proto, chr2, light=True)
+        out = simulate_batch(W_mat, proto.T, ext, len(cols), neuron=neuron_cfg,
+                             seed=42, windows={'on': (1500, 3500)}, snap_cols=(), dtype=np.float32)
+        return np.array([unlit_mean(out['on']['sd'][:, k], ops[k]) for k in range(20)], dtype=np.float64)
+
+    hc_opto0_orig = _rest_opto_test(W_orig[0], NeuronConfig())
+    hc_opto0_w1   = _rest_opto_test(W_unit[0], licking_neuron_config())
+    hc_opto0_cal  = _rest_opto_test(W_cal[0],  licking_neuron_config())
+
+    print(f'[lick] Homeostatic scaling comparison finished ({time.time() - t0:.1f}s): '
+          f'totE orig={hc_totE_orig.mean():.2f}, W1={hc_totE_w1.mean():.2f}, cal={hc_totE_cal.mean():.2f}; '
+          f'rest leak orig={100*(hc_opto0_orig>=2).mean():.0f}%, W1={100*(hc_opto0_w1>=2).mean():.0f}%, '
+          f'cal={100*(hc_opto0_cal>=2).mean():.0f}%', flush=True)
     return dict(
-        wb_vals=wb_vals,
-        wb_re1=wb_re1,
-        wb_re_bulk=wb_re_bulk,
-        wb_dth=wb_dth,
-        wb_rhy20=wb_rhy20,
-        wb_opto_d0_sd=wb_opto_d0_sd,
+        hc_drives=drives,
+        hc_sd_orig=hc_sd_orig,
+        hc_sd_w1=hc_sd_w1,
+        hc_sd_cal=hc_sd_cal,
+        hc_totE_orig=hc_totE_orig,
+        hc_totE_w1=hc_totE_w1,
+        hc_totE_cal=hc_totE_cal,
+        hc_opto0_orig=hc_opto0_orig,
+        hc_opto0_w1=hc_opto0_w1,
+        hc_opto0_cal=hc_opto0_cal,
     )
 
 
@@ -504,8 +512,8 @@ def _compute_wbulk_sweep(n_seeds: int = 20) -> dict:
 # 2. Publication Figure for the 6-8 Hz Licking BSG Model (Panels a-h)
 # =============================================================================
 def _draw_rotational_W_schematic(ax, l_cfg: LickingNetworkConfig, col_e: str, col_i: str):
-    """Draw conceptual phase-ring wiring diagram explaining rotational W, alpha, and psi."""
-    ax.set_xlim(-1.26, 4.02)
+    """Draw centered phase-ring wiring diagram explaining rotational W, alpha, and psi."""
+    ax.set_xlim(-1.42, 1.42)
     ax.set_ylim(-1.14, 1.24)
     ax.set_aspect('equal', adjustable='box')
     ax.axis('off')
@@ -518,7 +526,6 @@ def _draw_rotational_W_schematic(ax, l_cfg: LickingNetworkConfig, col_e: str, co
     ax.add_patch(ring)
 
     # 18 evenly spaced phase dots every 20 deg aligned to exact 0 deg at 12 o'clock (90 deg polar)
-    # Drawn as exact vector Circles in data coordinates for sub-pixel concentricity
     th0_deg = 90.0
     for deg in np.arange(0.0, 360.0, 20.0):
         rad = np.deg2rad(th0_deg - deg)
@@ -554,21 +561,10 @@ def _draw_rotational_W_schematic(ax, l_cfg: LickingNetworkConfig, col_e: str, co
     # Centered angle labels (slight +x optical offset on '0°' so the '0' sits dead-center over x=0)
     ax.text(0.03, R + 0.15, '0°', ha='center', va='bottom',
             fontsize=5.0, fontweight='bold', color='#1A1D21')
-    ax.text(pe_pt[0] + 0.16, pe_pt[1] + 0.02, '$+\\psi$ (+40°)', ha='left', va='center',
-            fontsize=4.6, fontweight='bold', color=col_e)
-    ax.text(pi_pt[0] - 0.12, pi_pt[1] - 0.10, '$-140°$', ha='right', va='top',
-            fontsize=4.6, fontweight='bold', color=col_i)
-
-    # Concise parameter summary block on the right side (vertically centered beside ring)
-    x_txt = 1.62
-    ax.text(x_txt, 0.56, 'Phase-shifted Dale $W$:', ha='left', va='top',
-            fontsize=4.95, fontweight='bold', color='#1A1A1A')
-    ax.text(x_txt, 0.14, f'• Bulk $W_{{\\mathrm{{bulk}}}} = {l_cfg.W_bulk}$ (vs. 1.0)', ha='left', va='top',
-            fontsize=4.5, color='#222222')
-    ax.text(x_txt, -0.26, '• Strict Dale & $W\\mathbf{1} = 0$', ha='left', va='top',
-            fontsize=4.5, color='#222222')
-    ax.text(x_txt, -0.60, '  (exact balance: 22 E, 22 I inputs)', ha='left', va='top',
-            fontsize=4.15, color='#555555', style='italic')
+    ax.text(pe_pt[0] + 0.15, pe_pt[1] + 0.02, '$+\\psi$ (+40°)', ha='left', va='center',
+            fontsize=4.45, fontweight='bold', color=col_e)
+    ax.text(pi_pt[0] - 0.10, pi_pt[1] - 0.08, '$-140°$', ha='right', va='top',
+            fontsize=4.45, fontweight='bold', color=col_i)
 
 
 def build_figure(data: dict, out_dir: str):
@@ -583,208 +579,189 @@ def build_figure(data: dict, out_dir: str):
     COL_PRO  = '#2B6CB0'    # XII protractor
     COL_RET  = '#2F855A'    # XII retractor
 
-    fig = plt.figure(figsize=(7.20, 8.65))
+    fig = plt.figure(figsize=(7.20, 4.70))
 
-    # Row 1 (y in [0.772, 0.960]):
-    #   a: Rotational connectivity W (psi = 40 deg, alpha = 0.68): phase ring + Rel. p(Delta theta)
-    #   b: Complex eigenvalue spectrum (isolated fast rotational eigenmode)
-    ax_a_ring = fig.add_axes([0.044, 0.862, 0.485, 0.098])
-    ax_a_ker  = fig.add_axes([0.112, 0.772, 0.365, 0.065])
-    ax_b      = fig.add_axes([0.618, 0.772, 0.285, 0.188])
+    # Row 1 (y in [0.556, 0.916]): Panels a, b, and c side by side!
+    #   a: Centered rotational W phase ring + compact Phase offset vs Rel. p(Delta theta)
+    #   b: Homeostatic synaptic scaling preserves gating (with total E weight / neuron inset)
+    #   c: Isolated fast rotational eigenmode (Original BSG vs Scaled Licking BSG + stability line)
+    ax_a_ring = fig.add_axes([0.062, 0.720, 0.228, 0.175])
+    ax_a_ker  = fig.add_axes([0.062, 0.558, 0.228, 0.118])
+    ax_b      = fig.add_axes([0.360, 0.558, 0.296, 0.346])
+    ax_b_ins  = fig.add_axes([0.379, 0.620, 0.066, 0.138])
+    ax_c      = fig.add_axes([0.720, 0.558, 0.246, 0.346])
 
-    # Row 2 (y in [0.514, 0.704]):
-    #   c: Why W_bulk = 0.58? (top: Re lambda_1 vs bulk; bottom: D_th & rest opto leak vs W_bulk)
-    #   d: Representative ~7.3 Hz licking raster + XII protractor/retractor nerve readout
-    ax_c_top = fig.add_axes([0.080, 0.618, 0.338, 0.084])
-    ax_c_bot = fig.add_axes([0.080, 0.514, 0.338, 0.090])
-    ax_dr    = fig.add_axes([0.522, 0.584, 0.390, 0.118])
-    ax_dn    = fig.add_axes([0.522, 0.514, 0.390, 0.062])
-    ax_dcb   = fig.add_axes([0.922, 0.584, 0.011, 0.118])
-
-    # Row 3 (y in [0.282, 0.444]):
-    #   e: Normalized PSD (0-14 Hz) + PC1/PC2 limit cycle inset
-    #   f: 200-model Licking BSG ensemble across D = 1..20 (vs Original BSG)
-    ax_e = fig.add_axes([0.080, 0.282, 0.390, 0.162])
-    ax_f = fig.add_axes([0.562, 0.282, 0.398, 0.162])
-
-    # Row 4 (y in [0.054, 0.216]):
-    #   g: Frequency distribution across 200 Licking models vs 1,000 Original BSG models
-    #   h: Selective vs uniform gain modulation across 6-8 Hz
-    ax_g = fig.add_axes([0.080, 0.054, 0.390, 0.162])
-    ax_h = fig.add_axes([0.562, 0.054, 0.398, 0.162])
+    # Row 2 (y in [0.094, 0.436]): Panel d (licking bout raster + XII nerves) + Panel e (frequency lock)
+    ax_dr  = fig.add_axes([0.072, 0.218, 0.468, 0.218])
+    ax_dn  = fig.add_axes([0.072, 0.094, 0.468, 0.112])
+    ax_dcb = fig.add_axes([0.550, 0.218, 0.011, 0.218])
+    ax_e   = fig.add_axes([0.642, 0.094, 0.324, 0.342])
 
     # =========================================================================
     # Panel a: Rotational Connectivity W & Phase Shift psi = 40 deg
     # =========================================================================
     _draw_rotational_W_schematic(ax_a_ring, l_cfg, COL_E, COL_I)
-    ax_a_ring.set_title('Rotational connectivity $W$ ($\\psi = 40^\\circ$, $\\alpha = 0.68$)', fontsize=6.5, pad=3.5)
+    fig.text(0.176, 0.946,
+             f'Rotational $W$ ($\\psi = {l_cfg.rot_psi_deg:.0f}^\\circ$, $\\alpha = {l_cfg.rot_alpha:g}$)',
+             ha='center', va='top', fontsize=6.15, color='#111111')
+    fig.text(0.176, 0.916,
+             f'$N = {l_cfg.N}$ ({l_cfg.N_exc} E, {l_cfg.N_inh} I), $C = {l_cfg.C:.2f}$',
+             ha='center', va='top', fontsize=4.75, color='#4A5568')
 
     dth = np.linspace(-np.pi, np.pi, 180)
     psi_rad = np.deg2rad(l_cfg.rot_psi_deg)
-    ax_a_ker.axhline(1.0, color='#888888', ls='--', lw=0.75, label='Random $W$', zorder=1)
+    ax_a_ker.axhline(1.0, color='#888888', ls='--', lw=0.70, label='Rand.', zorder=1)
     ax_a_ker.plot(np.rad2deg(dth), 1.0 + l_cfg.rot_alpha * np.cos(dth - psi_rad),
-                  color=COL_E, lw=1.3, label='E: $1+\\alpha\\cos(\\Delta\\theta-\\psi)$', zorder=3)
+                  color=COL_E, lw=1.2, label='E: $1+\\alpha\\cos$', zorder=3)
     ax_a_ker.plot(np.rad2deg(dth), 1.0 - l_cfg.rot_alpha * np.cos(dth - psi_rad),
-                  color=COL_I, lw=1.3, label='I: $1-\\alpha\\cos(\\Delta\\theta-\\psi)$', zorder=3)
+                  color=COL_I, lw=1.2, label='I: $1-\\alpha\\cos$', zorder=3)
     psi_d = l_cfg.rot_psi_deg
     opp_d = psi_d - 180.0
     al = l_cfg.rot_alpha
+    hi_s = f'{1.0 + al:g}×'
+    lo_s = f'{1.0 - al:g}×'
 
     # Reference neuron at 0 deg (matching the black 0 deg dot on the ring above)
-    ax_a_ker.axvline(0.0, color='#9AA2AE', ls=':', lw=0.70, zorder=2)
-    ax_a_ker.scatter([0.0], [0.0], s=26, color='#1A1D21', edgecolors='white', lw=0.55,
+    ax_a_ker.axvline(0.0, color='#9AA2AE', ls=':', lw=0.65, zorder=2)
+    ax_a_ker.scatter([0.0], [0.0], s=22, color='#1A1D21', edgecolors='white', lw=0.5,
                      clip_on=False, zorder=10)
     ax_a_ker.text(0.0, 2.15, '0°', ha='center', va='top',
-                  fontsize=4.55, fontweight='bold', color='#1A1D21')
+                  fontsize=4.15, fontweight='bold', color='#1A1D21')
 
     # Mark both +psi (+40 deg) and anti-phase (-140 deg) directly on p(Delta theta)
-    ax_a_ker.axvline(psi_d, color='#22252A', ls=':', lw=0.75, zorder=2)
-    ax_a_ker.axvline(opp_d, color='#7A828C', ls=':', lw=0.70, zorder=2)
-    ax_a_ker.text(psi_d + 5, 2.15, '$+\\psi=+40^\\circ$', ha='left', va='top',
-                  fontsize=4.5, fontweight='bold', color='#22252A')
-    ax_a_ker.text(opp_d + 5, 2.15, '$-140^\\circ$', ha='left', va='top',
-                  fontsize=4.5, fontweight='bold', color='#555555')
+    ax_a_ker.axvline(psi_d, color='#22252A', ls=':', lw=0.70, zorder=2)
+    ax_a_ker.axvline(opp_d, color='#7A828C', ls=':', lw=0.65, zorder=2)
+    ax_a_ker.text(psi_d + 6, 2.15, '$+40^\\circ$', ha='left', va='top',
+                  fontsize=4.1, fontweight='bold', color='#22252A')
+    ax_a_ker.text(opp_d + 6, 2.15, '$-140^\\circ$', ha='left', va='top',
+                  fontsize=4.1, fontweight='bold', color='#555555')
 
-    # Matching colored markers at peak (1.68x) and trough (0.32x) for both +40 deg and -140 deg
-    ax_a_ker.scatter([psi_d, opp_d], [1.0 + al, 1.0 - al], s=14, color=COL_E, edgecolors='#1A1D21', lw=0.4, zorder=6)
-    ax_a_ker.scatter([psi_d, opp_d], [1.0 - al, 1.0 + al], s=14, color=COL_I, edgecolors='#1A1D21', lw=0.4, zorder=6)
+    # Matching colored markers at peak (1+alpha) and trough (1-alpha)
+    ax_a_ker.scatter([psi_d, opp_d], [1.0 + al, 1.0 - al], s=11, color=COL_E, edgecolors='#1A1D21', lw=0.35, zorder=6)
+    ax_a_ker.scatter([psi_d, opp_d], [1.0 - al, 1.0 + al], s=11, color=COL_I, edgecolors='#1A1D21', lw=0.35, zorder=6)
 
-    # Vertical +/-alpha amplitude brackets at +40 deg with explicit E: 1.68x and I: 0.32x values
+    # Vertical +/-alpha amplitude brackets at +40 deg with explicit E and I values
     ax_a_ker.annotate('', xy=(psi_d, 1.0 + al), xytext=(psi_d, 1.0),
-                      arrowprops=dict(arrowstyle='<->', color=COL_E, lw=0.85, shrinkA=0.5, shrinkB=2.0, mutation_scale=5.2),
+                      arrowprops=dict(arrowstyle='<->', color=COL_E, lw=0.75, shrinkA=0.5, shrinkB=1.8, mutation_scale=4.6),
                       zorder=4)
     ax_a_ker.text(psi_d - 6, 1.0 + 0.48 * al, '+$\\alpha$', ha='right', va='center',
-                  fontsize=4.25, fontweight='bold', color=COL_E, zorder=5)
-    ax_a_ker.text(psi_d + 6, 1.0 + 0.44 * al, 'E: 1.68×', ha='left', va='center',
-                  fontsize=4.15, fontweight='bold', color=COL_E, zorder=5)
+                  fontsize=3.85, fontweight='bold', color=COL_E, zorder=5)
+    ax_a_ker.text(psi_d + 6, 1.0 + 0.46 * al, f'E:{hi_s}', ha='left', va='center',
+                  fontsize=3.8, fontweight='bold', color=COL_E, zorder=5)
 
     ax_a_ker.annotate('', xy=(psi_d, 1.0 - al), xytext=(psi_d, 1.0),
-                      arrowprops=dict(arrowstyle='<->', color=COL_I, lw=0.85, shrinkA=0.5, shrinkB=2.0, mutation_scale=5.2),
+                      arrowprops=dict(arrowstyle='<->', color=COL_I, lw=0.75, shrinkA=0.5, shrinkB=1.8, mutation_scale=4.6),
                       zorder=4)
     ax_a_ker.text(psi_d - 6, 1.0 - 0.48 * al, '$-\\alpha$', ha='right', va='center',
-                  fontsize=4.25, fontweight='bold', color=COL_I, zorder=5)
-    ax_a_ker.text(psi_d + 6, 1.0 - 0.44 * al, 'I: 0.32×', ha='left', va='center',
-                  fontsize=4.15, fontweight='bold', color=COL_I, zorder=5)
+                  fontsize=3.85, fontweight='bold', color=COL_I, zorder=5)
+    ax_a_ker.text(psi_d + 6, 1.0 - 0.46 * al, f'I:{lo_s}', ha='left', va='center',
+                  fontsize=3.8, fontweight='bold', color=COL_I, zorder=5)
 
-    # Explicit mirrored labels at -140 deg (I: 1.68x peak, E: 0.32x trough)
+    # Explicit mirrored labels at -140 deg
     ax_a_ker.annotate('', xy=(opp_d, 1.0 + al), xytext=(opp_d, 1.0),
-                      arrowprops=dict(arrowstyle='<->', color=COL_I, lw=0.80, shrinkA=0.5, shrinkB=2.0, mutation_scale=5.0),
+                      arrowprops=dict(arrowstyle='<->', color=COL_I, lw=0.72, shrinkA=0.5, shrinkB=1.8, mutation_scale=4.5),
                       zorder=4)
-    ax_a_ker.text(opp_d + 6, 1.0 + 0.44 * al, 'I: 1.68×', ha='left', va='center',
-                  fontsize=4.15, fontweight='bold', color=COL_I, zorder=5)
+    ax_a_ker.text(opp_d + 6, 1.0 + 0.46 * al, f'I:{hi_s}', ha='left', va='center',
+                  fontsize=3.8, fontweight='bold', color=COL_I, zorder=5)
     ax_a_ker.annotate('', xy=(opp_d, 1.0 - al), xytext=(opp_d, 1.0),
-                      arrowprops=dict(arrowstyle='<->', color=COL_E, lw=0.80, shrinkA=0.5, shrinkB=2.0, mutation_scale=5.0),
+                      arrowprops=dict(arrowstyle='<->', color=COL_E, lw=0.72, shrinkA=0.5, shrinkB=1.8, mutation_scale=4.5),
                       zorder=4)
-    ax_a_ker.text(opp_d + 6, 1.0 - 0.44 * al, 'E: 0.32×', ha='left', va='center',
-                  fontsize=4.15, fontweight='bold', color=COL_E, zorder=5)
+    ax_a_ker.text(opp_d + 6, 1.0 - 0.46 * al, f'E:{lo_s}', ha='left', va='center',
+                  fontsize=3.8, fontweight='bold', color=COL_E, zorder=5)
 
     ax_a_ker.set_xlim(-180, 180); ax_a_ker.set_ylim(0.0, 2.22)
     ax_a_ker.set_xticks([-180, -90, 0, 90, 180]); ax_a_ker.set_yticks([0, 1, 2])
-    ax_a_ker.tick_params(labelsize=5.0, length=2.0, width=0.5)
-    ax_a_ker.set_xlabel('Phase offset $\\Delta\\theta = \\theta_{\\mathrm{post}} - \\theta_{\\mathrm{pre}}$ (°)', fontsize=5.3, labelpad=1.8)
-    ax_a_ker.set_ylabel('Rel. $p(\\Delta\\theta)$', fontsize=5.3, labelpad=2.0)
+    ax_a_ker.tick_params(labelsize=4.6, length=1.8, width=0.5)
+    ax_a_ker.set_xlabel('Phase offset $\\Delta\\theta$ (°)', fontsize=4.95, labelpad=1.6)
+    ax_a_ker.set_ylabel('Rel. $p(\\Delta\\theta)$', fontsize=4.95, labelpad=1.8)
     ax_a_ker.legend(loc='lower center', bbox_to_anchor=(0.48, 1.02), ncol=3, frameon=False,
-                    fontsize=4.35, handlelength=1.25, handletextpad=0.25, columnspacing=0.75, borderpad=0.0)
+                    fontsize=3.85, handlelength=1.0, handletextpad=0.18, columnspacing=0.45, borderpad=0.0)
 
     # =========================================================================
-    # Panel b: Complex Eigenvalue Spectrum (Original vs. Licking BSG)
+    # Panel b: Homeostatic Synaptic Scaling Preserves Gating (+ Total E Weight Inset)
+    # =========================================================================
+    COL_W1 = '#3B6EA5'
+    hc_d = data['hc_drives']
+    sd_o, sd_1, sd_c = data['hc_sd_orig'], data['hc_sd_w1'], data['hc_sd_cal']
+    tot_o, tot_1, tot_c = data['hc_totE_orig'], data['hc_totE_w1'], data['hc_totE_cal']
+
+    ax_b.axvspan(0.0, 12.0, color='#9AA2AE', alpha=0.13, lw=0, zorder=0)
+    ax_b.axhline(2.0, color='#888888', ls=':', lw=0.68, zorder=1)
+    for arr, col, ls, lbl, zo in [
+        (sd_o, COL_ORIG, '--', 'Orig. BSG ($W_{\\mathrm{rad}}=1.0$)', 3),
+        (sd_1, COL_W1,   '-',  'Unscaled ($W_{\\mathrm{bulk}}=1.0$)', 4),
+        (sd_c, COL_LICK, '-',  f'Scaled ($W_{{\\mathrm{{bulk}}}}={l_cfg.W_bulk}$)', 5),
+    ]:
+        mu, sd_v = arr.mean(0), arr.std(0)
+        ax_b.fill_between(hc_d, np.maximum(mu - sd_v, 0.0), mu + sd_v, color=col, alpha=0.15, lw=0, zorder=zo - 1)
+        ax_b.plot(hc_d, mu, color=col, ls=ls, lw=1.35, label=lbl, zorder=zo)
+    ax_b.text(9.4, 7.6, 'Subthreshold\n/ rest', ha='center', va='center',
+              fontsize=4.0, color='#555D68', style='italic')
+    ax_b.set_xlim(0.0, 20.3); ax_b.set_ylim(-0.5, 27.0)
+    ax_b.set_xticks([0, 5, 10, 15, 20]); ax_b.set_yticks([0, 10, 20])
+    ax_b.set_xlabel('Global tonic drive $D$', fontsize=5.2, labelpad=1.8)
+    ax_b.set_ylabel('Amplitude (sp/s)', fontsize=5.2, labelpad=1.8)
+    ax_b.set_title('Homeostatic scaling preserves gating', fontsize=6.15, pad=4.0)
+    ax_b.legend(loc='upper left', frameon=False,
+                fontsize=4.05, handlelength=1.4, labelspacing=0.14, borderpad=0.12)
+
+    # Compact inset inside open D=1..5.6 space: Total excitatory synaptic weight per neuron
+    bx = np.arange(3)
+    bcols = [COL_ORIG, COL_W1, COL_LICK]
+    blbls = ['Orig.', '1.0', f'{l_cfg.W_bulk}']
+    tot_vals = [float(tot_o.mean()), float(tot_1.mean()), float(tot_c.mean())]
+    ax_b_ins.set_facecolor('white')
+    ax_b_ins.patch.set_alpha(0.92)
+    ax_b_ins.axhline(tot_vals[0], color='#888888', ls=':', lw=0.60, zorder=1)
+    ax_b_ins.bar(bx, tot_vals, width=0.58, color=bcols, alpha=0.88, edgecolor='none', zorder=3)
+    for xi, yv, col in zip(bx, tot_vals, bcols):
+        ax_b_ins.text(xi, yv + 0.18, f'{yv:.1f}', ha='center', va='bottom',
+                      fontsize=3.65, fontweight='bold', color=col)
+    ax_b_ins.set_xlim(-0.55, 2.55); ax_b_ins.set_ylim(0.0, 5.25)
+    ax_b_ins.set_xticks(bx); ax_b_ins.set_xticklabels(blbls, fontsize=3.75)
+    ax_b_ins.set_yticks([0, 2, 4]); ax_b_ins.tick_params(labelsize=3.75, length=1.4, width=0.45, pad=1.0)
+    ax_b_ins.set_title('$\\sum W_E$ / cell', fontsize=4.05, pad=1.8, color='#222222')
+    for sp in ('top', 'right'):
+        ax_b_ins.spines[sp].set_visible(False)
+    for sp in ('left', 'bottom'):
+        ax_b_ins.spines[sp].set_linewidth(0.45)
+
+    # =========================================================================
+    # Panel c: Isolated Fast Rotational Eigenmode (Original vs Scaled Licking BSG)
     # =========================================================================
     ev_o = data['eig_orig']
     ev_l = data['eig_lick']
     k_l = int(ev_l.real.argmax())
     lam_l = ev_l[k_l]
+    stab_x = 1.0 / 1.2  # active-drive linear stability line at D = 20 (Re lambda = 1/g = 0.833)
 
-    ax_b.axhline(0, color='#CCCCCC', lw=0.5, zorder=1)
-    ax_b.axvline(0, color='#CCCCCC', lw=0.5, zorder=1)
-    ax_b.scatter(ev_o.real, ev_o.imag, s=4.8, color='#9AA2AE', alpha=0.50, edgecolors='none',
-                 label='Original BSG ($W_{\\mathrm{rad}}=1.0$)', zorder=2)
-    ax_b.scatter(ev_l.real, ev_l.imag, s=5.2, color=COL_LICK, alpha=0.72, edgecolors='none',
-                 label='Licking BSG ($W_{\\mathrm{bulk}}=0.58$)', zorder=3)
-    ax_b.scatter([lam_l.real, lam_l.real], [lam_l.imag, -lam_l.imag],
-                 s=30, facecolors='none', edgecolors='#111111', lw=1.05, zorder=5)
-    ax_b.annotate(f'Rotational mode\n${lam_l.real:.2f} \\pm {abs(lam_l.imag):.2f}i$',
-                  xy=(lam_l.real, abs(lam_l.imag)), xytext=(-0.15, 0.88),
-                  fontsize=5.0, fontweight='bold', color='#8C1D22', ha='center',
-                  arrowprops=dict(arrowstyle='->', lw=0.75, color='#8C1D22', shrinkB=3))
+    ax_c.axhline(0, color='#CCCCCC', lw=0.5, zorder=1)
+    ax_c.axvline(0, color='#CCCCCC', lw=0.5, zorder=1)
+    ax_c.axvline(stab_x, color='#22252A', ls='--', lw=0.85, zorder=2)
 
-    ax_b.set_xlim(-1.18, 1.25); ax_b.set_ylim(-1.18, 1.18)
-    ax_b.set_xticks([-1, 0, 1]); ax_b.set_yticks([-1, 0, 1])
-    ax_b.set_aspect('equal', adjustable='box')
-    ax_b.set_xlabel('Re $\\lambda(W)$', labelpad=2.2)
-    ax_b.set_ylabel('Im $\\lambda(W)$', labelpad=2.2)
-    ax_b.set_title('Isolated fast rotational eigenmode', fontsize=6.5, pad=4.5)
-    ax_b.legend(loc='lower left', frameon=True, facecolor='white', framealpha=0.90, edgecolor='none',
-                fontsize=4.7, markerscale=1.3, handletextpad=0.25, labelspacing=0.18, borderpad=0.15)
+    ax_c.scatter(ev_o.real, ev_o.imag, s=4.0, color='#9AA2AE', alpha=0.48, edgecolors='none',
+                 label='Orig. BSG ($W_{\\mathrm{rad}}=1.0$)', zorder=2)
+    ax_c.scatter(ev_l.real, ev_l.imag, s=4.5, color=COL_LICK, alpha=0.76, edgecolors='none',
+                 label=f'Licking ($W_{{\\mathrm{{bulk}}}}={l_cfg.W_bulk}$)', zorder=3)
+    ax_c.scatter([lam_l.real, lam_l.real], [lam_l.imag, -lam_l.imag],
+                 s=26, facecolors='none', edgecolors='#111111', lw=1.0, zorder=5)
+    ax_c.annotate(f'Rot. mode\n${lam_l.real:.2f}\\pm{abs(lam_l.imag):.2f}i$',
+                  xy=(lam_l.real, abs(lam_l.imag)), xytext=(-0.22, 0.88),
+                  fontsize=4.35, fontweight='bold', color='#8C1D22', ha='center',
+                  arrowprops=dict(arrowstyle='->', lw=0.68, color='#8C1D22', shrinkB=3.2), zorder=6)
+    ax_c.annotate('Stability\n$1/g=0.83$',
+                  xy=(stab_x, -0.42), xytext=(1.08, -0.42),
+                  fontsize=3.85, color='#22252A', ha='left', va='center', style='italic',
+                  arrowprops=dict(arrowstyle='->', lw=0.58, color='#22252A', shrinkB=1.5), zorder=6)
 
-    # =========================================================================
-    # Panel c: Why W_bulk = 0.58? (Eigenvalue Isolation, Onset Threshold, & Rest Stability)
-    # =========================================================================
-    wb_v = data['wb_vals']
-    wb_re1 = data['wb_re1']
-    wb_reb = data['wb_re_bulk']
-    wb_dth = data['wb_dth']
-    wb_rhy20 = data['wb_rhy20']
-    wb_op0 = data['wb_opto_d0_sd']
-
-    # Top sub-panel: Leading mode Re(lambda_1) vs Random bulk edge
-    ax_c_top.axvspan(0.32, 0.48, color='#A0AEC0', alpha=0.14, lw=0, zorder=0)
-    ax_c_top.axvspan(0.88, 1.18, color='#3B6EA5', alpha=0.09, lw=0, zorder=0)
-    ax_c_top.axhline(1.0, color='#888888', ls=':', lw=0.75, zorder=1)
-    ax_c_top.axvline(l_cfg.W_bulk, color='#1A1D21', ls='--', lw=0.75, alpha=0.85, zorder=2)
-
-    re1_mu, re1_sd = wb_re1.mean(1), wb_re1.std(1)
-    reb_mu = wb_reb.mean(1)
-    ax_c_top.fill_between(wb_v, re1_mu - re1_sd, re1_mu + re1_sd, color=COL_LICK, alpha=0.18, lw=0, zorder=2)
-    ax_c_top.plot(wb_v, re1_mu, color=COL_LICK, lw=1.35, marker='o', ms=2.2, label='Rot. mode Re $\\lambda_1$', zorder=4)
-    ax_c_top.plot(wb_v, reb_mu, color=COL_ORIG, lw=1.1, ls='--', marker='s', ms=1.9, label='Random bulk edge', zorder=3)
-    i58 = int(np.argmin(np.abs(wb_v - l_cfg.W_bulk)))
-    ax_c_top.scatter([wb_v[i58]], [re1_mu[i58]], s=28, facecolors='none', edgecolors='#111111', lw=0.9, zorder=6)
-    ax_c_top.set_xlim(0.33, 1.18); ax_c_top.set_ylim(0.2, 2.25)
-    ax_c_top.set_xticks([0.4, 0.58, 0.8, 1.0]); ax_c_top.set_xticklabels([])
-    ax_c_top.set_yticks([0.5, 1.0, 2.0])
-    ax_c_top.tick_params(labelsize=5.0)
-    ax_c_top.set_ylabel('Re $\\lambda(W)$', fontsize=5.3, labelpad=2.0)
-    ax_c_top.set_title('Why $W_{\\mathrm{bulk}} = 0.58$? Threshold & rest stability', fontsize=6.3, pad=4.5)
-    ax_c_top.legend(loc='upper left', frameon=False, fontsize=4.35, handlelength=1.4, labelspacing=0.16, borderpad=0.1)
-
-    # Bottom sub-panel: Onset threshold D_th (left axis, red) + Rest opto false triggers at D=0 (right axis, blue)
-    ax_c_bot.axvspan(0.32, 0.48, color='#A0AEC0', alpha=0.14, lw=0, zorder=0)
-    ax_c_bot.axvspan(0.88, 1.18, color='#3B6EA5', alpha=0.09, lw=0, zorder=0)
-    ax_c_bot.axvline(l_cfg.W_bulk, color='#1A1D21', ls='--', lw=0.75, alpha=0.85, zorder=2)
-    ax_c_bot.axhline(14.0, color='#888888', ls=':', lw=0.70, zorder=1)
-    ax_c_bot.text(0.75, 14.7, 'Orig. $D_{\\mathrm{th}}$', ha='center', va='bottom', fontsize=4.15, color='#666666')
-
-    # Only plot D_th where >=50% of seeds actually oscillate by D = 20
-    valid_d = wb_rhy20.mean(1) >= 0.50
-    dth_mu = np.array([float(np.nanmean(wb_dth[i])) if np.isfinite(wb_dth[i]).any() else np.nan for i in range(wb_v.size)])
-    dth_sd = np.array([float(np.nanstd(wb_dth[i])) if np.isfinite(wb_dth[i]).any() else np.nan for i in range(wb_v.size)])
-    ax_c_bot.fill_between(wb_v[valid_d], dth_mu[valid_d] - dth_sd[valid_d], dth_mu[valid_d] + dth_sd[valid_d],
-                          color=COL_LICK, alpha=0.18, lw=0, zorder=2)
-    ax_c_bot.plot(wb_v[valid_d], dth_mu[valid_d], color=COL_LICK, lw=1.35, marker='o', ms=2.2,
-                  label='Onset $D_{\\mathrm{th}}$', zorder=4)
-    ax_c_bot.scatter([wb_v[i58]], [dth_mu[i58]], s=28, facecolors='none', edgecolors='#111111', lw=0.9, zorder=6)
-    ax_c_bot.text(0.405, 10.5, 'Fails to\noscillate', ha='center', va='center', fontsize=4.1,
-                  color='#555555', style='italic')
-
-    ax_c_bot.set_xlim(0.33, 1.18); ax_c_bot.set_ylim(0.0, 20.5)
-    ax_c_bot.set_xticks([0.4, 0.58, 0.8, 1.0]); ax_c_bot.set_xticklabels(['0.4', '0.58', '0.8', '1.0'])
-    ax_c_bot.set_yticks([0, 10, 20])
-    ax_c_bot.tick_params(labelsize=5.0)
-    ax_c_bot.set_xlabel('Bulk weight scale $W_{\\mathrm{bulk}}$', fontsize=5.4, labelpad=2.0)
-    ax_c_bot.set_ylabel('Onset $D_{\\mathrm{th}}$', fontsize=5.3, color=COL_LICK, labelpad=2.0)
-    ax_c_bot.tick_params(axis='y', colors=COL_LICK)
-
-    # Right y-axis: % false opto triggers at D=0 rest (10% E, I_max=80)
-    ax_c_r = ax_c_bot.twinx()
-    op_trig_pct = 100.0 * (wb_op0 >= 2.0).mean(axis=1)
-    ax_c_r.plot(wb_v, op_trig_pct, color=COL_I, lw=1.2, ls='--', marker='^', ms=2.3, zorder=5)
-    ax_c_r.set_ylim(-5, 110); ax_c_r.set_yticks([0, 50, 100])
-    ax_c_r.tick_params(axis='y', labelsize=4.8, colors=COL_I, length=2.0, width=0.5)
-    ax_c_r.set_ylabel('Rest opto leak (%)', fontsize=5.0, color=COL_I, labelpad=2.0)
-    ax_c_r.spines['top'].set_visible(False)
-    ax_c_r.spines['right'].set_visible(True)
-    ax_c_r.spines['right'].set_linewidth(0.55)
-    ax_c_r.spines['right'].set_color(COL_I)
+    ax_c.set_xlim(-1.16, 1.62); ax_c.set_ylim(-1.18, 1.18)
+    ax_c.set_xticks([-1, 0, 1]); ax_c.set_yticks([-1, 0, 1])
+    ax_c.set_aspect('equal', adjustable='box')
+    ax_c.set_xlabel('Re $\\lambda(W)$', fontsize=5.2, labelpad=1.8)
+    ax_c.set_ylabel('Im $\\lambda(W)$', fontsize=5.2, labelpad=1.6)
+    ax_c.set_title('Isolated fast rotational eigenmode', fontsize=6.15, pad=4.0)
+    ax_c.legend(loc='lower left', frameon=True, facecolor='white', framealpha=0.92, edgecolor='none',
+                fontsize=4.05, markerscale=1.2, handletextpad=0.20, labelspacing=0.15, borderpad=0.12)
 
     # =========================================================================
     # Panel d: Representative 6-8 Hz Licking Bout + XII Nerve
@@ -804,7 +781,7 @@ def build_figure(data: dict, out_dir: str):
     ax_dr.text(0.83, l_cfg.N_exc + 20, 'I', color='white', fontsize=5.6, fontweight='bold', va='top')
     ax_dr.set_xlim(0.8, 2.8); ax_dr.set_ylim(l_cfg.N, 0)
     ax_dr.set_xticks([1.0, 1.5, 2.0, 2.5]); ax_dr.set_xticklabels([])
-    ax_dr.set_yticks([0, 150, 300])
+    ax_dr.set_yticks([0, l_cfg.N_exc, l_cfg.N])
     ax_dr.set_ylabel('Neuron (phase)', labelpad=2.0)
     ax_dr.spines['top'].set_visible(True); ax_dr.spines['right'].set_visible(True)
     ax_dr.spines['top'].set_linewidth(0.5); ax_dr.spines['right'].set_linewidth(0.5)
@@ -827,114 +804,39 @@ def build_figure(data: dict, out_dir: str):
     cb_d.outline.set_linewidth(0.5)
 
     # =========================================================================
-    # Panel e: Power Spectral Density (0-14 Hz) + PC1-PC2 Limit Cycle Inset
+    # Panel e: Frequency Distribution Across 200 Licking Models vs 1,000 Original BSG
     # =========================================================================
-    fr = data['fr_psd']
-    m_f = (fr >= 0.1) & (fr <= 14.0)
-    ax_e.axvspan(6.0, 8.0, color=COL_BAND, alpha=0.14, lw=0, zorder=0)
-    ax_e.plot(fr[m_f], data['psd_orig'][m_f], color=COL_ORIG, lw=1.15, ls='--', label='Original BSG (0.75 Hz)', zorder=2)
-    ax_e.plot(fr[m_f], data['psd_lick'][m_f], color=COL_LICK, lw=1.4, label='Licking BSG (7.25 Hz)', zorder=3)
-    ax_e.set_xlim(0, 14.0); ax_e.set_ylim(-0.03, 1.12)
-    ax_e.set_xticks([0, 2, 4, 6, 8, 10, 12, 14]); ax_e.set_yticks([0, 0.5, 1.0])
-    ax_e.set_xlabel('Frequency (Hz)', labelpad=2.2)
-    ax_e.set_ylabel('Normalized PSD', labelpad=2.2)
-    ax_e.set_title('Population power spectrum', fontsize=6.4, pad=4.5)
-    ax_e.legend(loc='upper right', frameon=False, fontsize=5.0, handlelength=1.8, labelspacing=0.22)
-
-    # Crisp PC1-PC2 rotational trajectory inset in open right space of Panel e
-    ax_pc = fig.add_axes([0.362, 0.308, 0.088, 0.072])
-    proj = data['proj_lick']
-    ax_pc.plot(proj[0, :800], proj[1, :800], color=COL_LICK, lw=0.70, alpha=0.88)
-    ax_pc.set_aspect('equal', 'datalim')
-    ax_pc.set_xticks([]); ax_pc.set_yticks([])
-    for sp in ax_pc.spines.values():
-        sp.set_visible(False)
-    ax_pc.set_xlabel('PC1', fontsize=4.6, labelpad=0.5)
-    ax_pc.set_ylabel('PC2', fontsize=4.6, labelpad=0.5)
-
-    # =========================================================================
-    # Panel f: 200-Model Licking Ensemble vs Original BSG Across D = 1..20
-    # =========================================================================
-    drives = data['drives']
     ens_sd = data['ens_osc_sd']  # (200, 20)
-    p05, p25, p50, p75, p95 = np.percentile(ens_sd, [5, 25, 50, 75, 95], axis=0)
-    ax_f.axhline(2.0, color='#888888', ls='--', lw=0.65, alpha=0.8, zorder=1)
-    ax_f.fill_between(drives, p05, p95, color=COL_LICK, alpha=0.14, lw=0, zorder=2)
-    ax_f.fill_between(drives, p25, p75, color=COL_LICK, alpha=0.28, lw=0, zorder=3)
-    ax_f.plot(drives, p50, color=COL_LICK, lw=1.5, label=f'Licking BSG ($n={ens_sd.shape[0]}$)', zorder=5)
-
-    orig_cache = os.path.join(RESULTS_DIR, 'bsg_benchmark_1000', 'benchmark_1000_cache.npz')
-    if os.path.exists(orig_cache):
-        orig_osc = np.load(orig_cache)['osc_sd']
-        ax_f.plot(drives, np.median(orig_osc, axis=0), color=COL_ORIG, lw=1.2, ls='--',
-                  label='Original BSG ($n=1{,}000$)', zorder=4)
-
-    ax_f.set_xlim(1, 20.3); ax_f.set_ylim(-0.3, 18.0)
-    ax_f.set_xticks([1, 5, 10, 15, 20]); ax_f.set_yticks([0, 5, 10, 15])
-    ax_f.set_xlabel('Global tonic drive $D$', labelpad=2.2)
-    ax_f.set_ylabel('Oscillation amplitude (rate SD, sp/s)', labelpad=2.2)
-    ax_f.set_title('100% rhythmic reliability ($n = 200$)', fontsize=6.4, pad=4.5)
-    ax_f.legend(loc='upper left', frameon=False, fontsize=5.0, handlelength=1.8, labelspacing=0.22)
-
-    # =========================================================================
-    # Panel g: Frequency Distribution Across 200 Licking Models vs 1,000 Original BSG
-    # =========================================================================
     ens_f20 = data['ens_peak_freq'][:, -1]
     in_band_pct = 100.0 * np.mean((ens_sd[:, -1] >= 2.0) & (ens_f20 >= 6.0) & (ens_f20 <= 8.0))
-    ax_g.axvspan(6.0, 8.0, color=COL_BAND, alpha=0.14, lw=0, zorder=0)
+    orig_cache = os.path.join(RESULTS_DIR, 'bsg_benchmark_1000', 'benchmark_1000_cache.npz')
+    ax_e.axvspan(6.0, 8.0, color=COL_BAND, alpha=0.14, lw=0, zorder=0)
     if os.path.exists(orig_cache):
         oz = np.load(orig_cache)
         orig_f = oz['peak_freq'][oz['osc_sd'][:, -1] >= 2.0, -1]
-        ax_g.hist(orig_f, bins=np.arange(0.0, 9.25, 0.25), weights=np.ones_like(orig_f) * 100.0 / orig_f.size,
+        ax_e.hist(orig_f, bins=np.arange(0.0, 9.25, 0.25), weights=np.ones_like(orig_f) * 100.0 / orig_f.size,
                   color=COL_ORIG, alpha=0.72, edgecolor='white', lw=0.35, label='Original BSG (med. 0.50 Hz)', zorder=2)
-        ax_g.hist(ens_f20, bins=np.arange(0.0, 9.25, 0.25), weights=np.ones_like(ens_f20) * 100.0 / ens_f20.size,
+        ax_e.hist(ens_f20, bins=np.arange(0.0, 9.25, 0.25), weights=np.ones_like(ens_f20) * 100.0 / ens_f20.size,
                   color=COL_LICK, alpha=0.85, edgecolor='white', lw=0.35,
                   label=f'Licking BSG (med. {np.median(ens_f20):.2f} Hz)', zorder=3)
-        ax_g.set_ylabel('Rhythmic networks (%)', labelpad=2.2)
+        ax_e.set_ylabel('Rhythmic networks (%)', labelpad=2.2)
     else:
-        ax_g.hist(ens_f20, bins=np.arange(5.0, 9.25, 0.25), color=COL_LICK, alpha=0.85,
-                  edgecolor='white', lw=0.4, label=f'Licking BSG ({in_band_pct:.0f}% in 6–8 Hz)', zorder=3)
-        ax_g.set_ylabel('Count', labelpad=2.2)
+        ax_e.hist(ens_f20, bins=np.arange(5.0, 9.25, 0.25), color=COL_LICK, alpha=0.85,
+                  edgecolor='white', lw=0.4, label=f'Licking BSG ({in_band_pct:.1f}% in 6–8 Hz)', zorder=3)
+        ax_e.set_ylabel('Count', labelpad=2.2)
 
-    ax_g.set_xlim(0, 9.2); ax_g.set_xticks([0, 2, 4, 6, 8])
-    ax_g.set_xlabel('Oscillation frequency at $D = 20$ (Hz)', labelpad=2.2)
-    ax_g.set_title(f'Frequency lock ({in_band_pct:.0f}% in 6–8 Hz)', fontsize=6.4, pad=4.5)
-    ax_g.legend(loc='upper center', frameon=False, fontsize=5.0, handlelength=1.4, labelspacing=0.22)
+    ax_e.set_xlim(0, 9.2); ax_e.set_xticks([0, 2, 4, 6, 8])
+    ax_e.set_xlabel('Oscillation frequency at $D = 20$ (Hz)', labelpad=2.2)
+    pct_str = '100%' if in_band_pct >= 99.95 else f'{in_band_pct:.1f}%'
+    ax_e.set_title(f'Frequency lock ({pct_str} in 6–8 Hz, $n = 200$)', fontsize=6.15, pad=4.5)
+    ax_e.legend(loc='upper center', frameon=False, fontsize=4.65, handlelength=1.35, labelspacing=0.20)
 
-    # =========================================================================
-    # Panel h: Selective Gain Controls Frequency (6-8 Hz); Uniform Gain Scales Amplitude
-    # =========================================================================
-    mod_idxs = data['sel_mod_idxs']
-    sf = data['sel_freq']
-    ax_h.axhspan(6.0, 8.0, color=COL_BAND, alpha=0.14, lw=0, zorder=0)
-    ax_h.axhline(6.0, color=COL_BAND, ls='--', lw=0.65, alpha=0.8, zorder=1)
-    ax_h.axhline(8.0, color=COL_BAND, ls='--', lw=0.65, alpha=0.8, zorder=1)
-    ax_h.axvline(0.0, color='#666666', ls=':', lw=0.7, zorder=1)
-
-    m_sf = sf.mean(1); sd_sf = sf.std(1)
-    ax_h.fill_between(mod_idxs, m_sf - sd_sf, m_sf + sd_sf, color=COL_LICK, alpha=0.20, lw=0, zorder=2)
-    ax_h.plot(mod_idxs, m_sf, color=COL_LICK, lw=1.45, marker='o', ms=2.6,
-              label='Selective gain (freq. control)', zorder=4)
-    uni_f_mean = float(data['g_freq'].mean())
-    ax_h.axhline(uni_f_mean, color=COL_ORIG, ls=(0, (3.5, 1.5, 1.0, 1.5)), lw=1.05,
-                 label=f'Uniform gain (amp. {data["g_sd"][0].mean():.0f}→{data["g_sd"][-1].mean():.0f} sp/s)', zorder=3)
-
-    ax_h.set_xlim(-0.54, 0.54); ax_h.set_ylim(5.4, 9.2)
-    ax_h.set_xticks([-0.5, -0.25, 0.0, 0.25, 0.5]); ax_h.set_yticks([6, 7, 8, 9])
-    ax_h.set_xlabel('Selective gain modulation index', labelpad=2.2)
-    ax_h.set_ylabel('Licking frequency (Hz)', labelpad=2.2)
-    ax_h.set_title('Frequency vs. amplitude control ($n = 10$)', fontsize=6.4, pad=4.5)
-    ax_h.legend(loc='upper left', frameon=False, fontsize=4.9, handlelength=2.2, labelspacing=0.22)
-
-    # Bold lowercase panel letters a-h
-    add_panel_label_xy(fig, 0.015, 0.964, 'a')
-    add_panel_label_xy(fig, 0.562, 0.964, 'b')
-    add_panel_label_xy(fig, 0.015, 0.712, 'c')
-    add_panel_label_xy(fig, 0.468, 0.712, 'd')
-    add_panel_label_xy(fig, 0.015, 0.452, 'e')
-    add_panel_label_xy(fig, 0.502, 0.452, 'f')
-    add_panel_label_xy(fig, 0.015, 0.224, 'g')
-    add_panel_label_xy(fig, 0.502, 0.224, 'h')
+    # Bold lowercase panel letters a-e
+    add_panel_label_xy(fig, 0.014, 0.954, 'a')
+    add_panel_label_xy(fig, 0.312, 0.954, 'b')
+    add_panel_label_xy(fig, 0.676, 0.954, 'c')
+    add_panel_label_xy(fig, 0.014, 0.464, 'd')
+    add_panel_label_xy(fig, 0.594, 0.464, 'e')
 
     pdf_path = os.path.join(out_dir, 'Licking_BSG_model.pdf')
     png_path = os.path.join(out_dir, 'Licking_BSG_model.png')
@@ -998,23 +900,29 @@ def save_stats_and_caption(data: dict, out_dir: str):
     with open(os.path.join(out_dir, 'licking_stats.txt'), 'w') as fh:
         fh.write(txt + '\n')
 
-    md_caption = f"""**Design, rotational connectivity mechanism, bulk weight calibration, and 200-network validation of a 6–8 Hz mammalian licking BSG model.**
+    tot_o = float(data['hc_totE_orig'].mean())
+    tot_1 = float(data['hc_totE_w1'].mean())
+    tot_c = float(data['hc_totE_cal'].mean())
+    lk_o = 100.0 * float((data['hc_opto0_orig'] >= 2.0).mean())
+    lk_1 = 100.0 * float((data['hc_opto0_w1'] >= 2.0).mean())
+    lk_c = 100.0 * float((data['hc_opto0_cal'] >= 2.0).mean())
+    fr_c = data['fr_psd']
+    mf_c = (fr_c >= 0.1) & (fr_c <= 14.0)
+    fp_orig_c = float(fr_c[mf_c][int(np.argmax(data['psd_orig'][mf_c]))])
+    fp_lick_c = float(fr_c[mf_c][int(np.argmax(data['psd_lick'][mf_c]))])
+    n_in = int(round(l_cfg.C * l_cfg.N_exc))
 
-**a**, Design of the phase-shifted rotational connectivity matrix $W$ ($N = 300$, 150 E / 150 I, $C = 0.15$, $g = 1$, nominal bulk radius $W_{{\\mathrm{{bulk}}}} = 0.58$, modulation depth $\\alpha = 0.68$, forward phase shift $\\psi = 40^\\circ$, $\\tau_V = 18$ ms). Top: conceptual lick-cycle phase-ring wiring schematic showing a neuron at functional phase $0^\\circ$ projecting excitatory synapses preferentially $+\\psi$ ($+40^\\circ$) ahead (orange $+$ arrow) and inhibitory synapses preferentially to the anti-phase opposite side ($-140^\\circ$, dashed blue $-$ arrow), while strictly preserving Dale's law and exact per-neuron E/I in-degree balance ($W\\mathbf{{1}} = 0$, 22 E and 22 I inputs). Bottom: relative connection-probability kernels $p(\\Delta\\theta)$ versus phase offset $\\Delta\\theta = \\theta_{{\\mathrm{{post}}}} - \\theta_{{\\mathrm{{pre}}}}$ comparing uniform random wiring ($\\alpha = 0$, dashed grey), forward-shifted excitation ($p_E \\propto 1 + \\alpha\\cos(\\Delta\\theta - \\psi)$, orange; $1.68\\times$ at $+40^\\circ$, $0.32\\times$ at $-140^\\circ$), and anti-phase inhibition ($p_I \\propto 1 - \\alpha\\cos(\\Delta\\theta - \\psi)$, blue; $0.32\\times$ at $+40^\\circ$, $1.68\\times$ at $-140^\\circ$). The black dot marks the reference neuron at $\\Delta\\theta = 0^\\circ$.
+    md_caption = f"""**Design, rotational connectivity mechanism, homeostatic synaptic scaling, and 200-network validation of a 6–8 Hz mammalian licking BSG model.**
 
-**b**, Complex eigenvalue spectrum of the Licking BSG weight matrix (`seed = 1`, red; $W_{{\\mathrm{{bulk}}}} = 0.58$) overlaid on the original BSG spectrum (grey; nominal radius $W_{{\\mathrm{{radius}}}} = 1.0$). The forward-shifted E and anti-phase I pathways add constructively to isolate a fast rotational complex-conjugate eigenmode ($\\lambda_1 = {lam_l.real:.2f} \\pm {abs(lam_l.imag):.2f}i$, circled) cleanly outside the random bulk.
+**a**, Design of the phase-shifted rotational connectivity matrix $W$ ($N = {l_cfg.N}$, {l_cfg.N_exc} E / {l_cfg.N_inh} I, $C = {l_cfg.C:.2f}$, $g = 1$, homeostatic bulk scale $W_{{\\mathrm{{bulk}}}} = {l_cfg.W_bulk}$, modulation depth $\\alpha = {l_cfg.rot_alpha:g}$, forward phase shift $\\psi = {l_cfg.rot_psi_deg:.0f}^\\circ$, $\\tau_V = 18$ ms; strict Dale's law and exact balance $W\\mathbf{{1}} = 0$ with {n_in} E and {n_in} I inputs per neuron). Top: phase-ring wiring schematic showing forward excitation ($+\\psi = +40^\\circ$, orange $+$ arrow) and anti-phase inhibition ($-140^\\circ$, dashed blue $-$ arrow). Bottom: relative connection-probability kernels $p(\\Delta\\theta)$ versus phase offset $\\Delta\\theta = \\theta_{{\\mathrm{{post}}}} - \\theta_{{\\mathrm{{pre}}}}$ comparing uniform random wiring ($\\alpha = 0$, dashed grey), forward-shifted excitation ($1 + \\alpha\\cos(\\Delta\\theta - \\psi)$, orange; {1+l_cfg.rot_alpha:g}$\\times$ at $+40^\\circ$, {1-l_cfg.rot_alpha:g}$\\times$ at $-140^\\circ$), and anti-phase inhibition ($1 - \\alpha\\cos(\\Delta\\theta - \\psi)$, blue).
 
-**c**, Calibration of the bulk weight scale $W_{{\\mathrm{{bulk}}}} = 0.58$ ($n = 20$ random seeds). Top: leading rotational mode $\\mathrm{{Re}}\\,\\lambda_1$ (red, mean $\\pm$ s.d.) and random bulk edge (dashed grey) scale linearly with $W_{{\\mathrm{{bulk}}}}$; setting $W_{{\\mathrm{{bulk}}}} = 0.58$ places $\\mathrm{{Re}}\\,\\lambda_1 \\approx 1.0$ (circled) while keeping the random bulk well below instability ($\\approx 0.55$). Bottom: onset threshold $D_{{\\mathrm{{th}}}}$ (red, left axis) and false optogenetic oscillation triggers at rest $D = 0$ (10% E cells, $I_{{\\max}} = 80$, 20 draws; dashed blue, right axis). Values below $0.48$ fail to oscillate at $D = 20$ (grey zone), whereas keeping the unscaled $W_{{\\mathrm{{bulk}}}} = 1.0$ collapses $D_{{\\mathrm{{th}}}}$ from ~13–14 down to ~5 and causes false optogenetic activation at rest (60% of draws at $W_{{\\mathrm{{bulk}}}} = 1.0$, 100% at $1.15$). $W_{{\\mathrm{{bulk}}}} = 0.58$ preserves both the original BSG onset threshold ($D_{{\\mathrm{{th}}}} \\approx 13$) and complete silence at rest (0%).
+**b**, Functional and biological justification for homeostatic synaptic scaling ($n = 20$ random seeds). Tonic-drive activation curves across $D = 0\\text{{–}}20$ (mean $\\pm$ s.d.) show that unscaled Licking BSG ($W_{{\\mathrm{{bulk}}}} = 1.0$, blue) activates prematurely deep inside the subthreshold/rest zone ($D < 12$), whereas homeostatic synaptic scaling ($W_{{\\mathrm{{bulk}}}} = {l_cfg.W_bulk}$, red) restores the activation gate matching original BSG (dashed grey). Inset: total excitatory synaptic weight per neuron ($\\sum W_E$), showing that increasing network size and connectivity ($N = 400, C = 0.15$; 30 E inputs/cell vs. 10 in original BSG) at $W_{{\\mathrm{{bulk}}}} = 1.0$ inflates total excitatory drive ({tot_1:.2f} vs. {tot_o:.2f}), which homeostatic downscaling restores ({tot_c:.2f}).
+
+**c**, Complex eigenvalue spectrum of the homeostatically scaled Licking BSG (`seed = 1`, red; $W_{{\\mathrm{{bulk}}}} = {l_cfg.W_bulk}$) overlaid on the original random BSG spectrum (grey; $W_{{\\mathrm{{rad}}}} = 1.0$), with the active-drive linear stability boundary (dashed vertical line at $\\mathrm{{Re}}\\,\\lambda(W) = 1/g = 0.83$). Forward-shifted excitation and anti-phase inhibition isolate a fast rotational complex-conjugate eigenmode ($\\lambda_1 = {lam_l.real:.2f} \\pm {abs(lam_l.imag):.2f}i$, circled) cleanly past the stability line while holding all random bulk eigenvalues well inside the stable region ($< 0.83$).
 
 **d**, Representative 6–8 Hz licking bout (`seed = 1`, global drive $D = 20$ turned on at $t = 1.0$ s) showing phase-sorted E and I firing-rate rasters (top, in sp/s) and simulated antagonist hypoglossal (XII) protractor/retractor nerve readouts (bottom; ~138 ms cycle period, ~7.3 Hz).
 
-**e**, Normalized population power spectral density comparing the Licking BSG model (narrowband peak at ~7.25 Hz inside the grey shaded 6–8 Hz target band) against the original BSG model (peak at 0.75 Hz). Inset: smooth circular rotational trajectory in PC1–PC2 state space.
-
-**f**, Population oscillation amplitude (mean temporal firing-rate s.d., sp/s) across tonic drive $D = 1\\text{{–}}20$ for $n = 200$ random Licking BSG realizations (median, IQR, and 5th–95th percentile bands in red; 100.0% rhythmic at $D = 20$, median $\\mathrm{{s.d.}} = {np.median(sd20):.2f}$ sp/s, median onset threshold $D_{{\\mathrm{{th}}}} = {np.median(d_th):.0f}$) compared against the 1,000-model original BSG median (dashed grey).
-
-**g**, Peak oscillation frequency distribution at $D = 20$ across all $n = 200$ Licking BSG networks (red; median {np.median(f20):.2f} Hz, 5th–95th percentiles {np.percentile(f20,5):.2f}–{np.percentile(f20,95):.2f} Hz; {100*in68.mean():.1f}% inside the grey shaded 6–8 Hz target band) versus rhythmic original BSG realizations (grey; median 0.50 Hz).
-
-**h**, Independent control of licking frequency versus amplitude (mean $\\pm$ s.d., $n = 10$ Licking networks at $D = 20$): selective gain modulation of the top/bottom 15% frequency-sensitive neurons smoothly steers licking frequency across the physiological 6–8 Hz range (from {data['sel_freq'][0].mean():.2f} $\\pm$ {data['sel_freq'][0].std():.2f} Hz at modulation index $-0.5$ to {data['sel_freq'][-1].mean():.2f} $\\pm$ {data['sel_freq'][-1].std():.2f} Hz at $+0.5$, red) at nearly constant amplitude, whereas uniform gain modulation across all neurons ($1.05\\text{{–}}1.50$) holds frequency invariant at {data['g_freq'].mean():.2f} Hz (dash-dotted grey) while scaling oscillation amplitude {data['g_sd'][-1].mean()/data['g_sd'][0].mean():.1f}-fold ({data['g_sd'][0].mean():.1f} to {data['g_sd'][-1].mean():.1f} sp/s). Because the model runs natively at $\\mathrm{{d}}t = 1$ ms with preserved threshold $D_{{\\mathrm{{th}}}} \\approx {np.median(d_th):.0f}$, it remains drop-in compatible with `BSG-opto` (10% E-cell photostimulation at $I_{{\\max}} = 40$ yields {data['opto_d0'].mean():.2f} $\\pm$ {data['opto_d0'].std():.2f} sp/s at $D = 0$ vs. {data['opto_d12'].mean():.2f} $\\pm$ {data['opto_d12'].std():.2f} sp/s at $D = 12$).
+**e**, Peak oscillation frequency distribution at $D = 20$ across $n = 200$ random Licking BSG networks (red; 100.0% rhythmic, median {np.median(f20):.2f} Hz, 5th–95th percentiles {np.percentile(f20,5):.2f}–{np.percentile(f20,95):.2f} Hz; {100*in68.mean():.1f}% inside the grey shaded 6–8 Hz target band, median onset $D_{{\\mathrm{{th}}}} = {np.median(d_th):.0f}$) versus rhythmic realizations of the 1,000-model original BSG benchmark (grey; median 0.50 Hz).
 """
     with open(os.path.join(out_dir, 'Licking_BSG_model_caption.md'), 'w') as fh:
         fh.write(md_caption)
@@ -1034,9 +942,9 @@ def run(n_models: int = 200, workers: int = 8, out_dir: str = DEFAULT_OUT,
             mi, sf, ssd = _compute_selective_gain_mod(n_seeds=10)
             data['sel_mod_idxs'] = mi; data['sel_freq'] = sf; data['sel_sd'] = ssd
             updated = True
-        if 'wb_vals' not in data:
-            print('[lick] Computing W_bulk calibration sweep and updating cache...', flush=True)
-            data.update(_compute_wbulk_sweep(n_seeds=20))
+        if 'hc_drives' not in data:
+            print('[lick] Computing homeostatic scaling comparison and updating cache...', flush=True)
+            data.update(_compute_homeostatic_comparison(n_seeds=20))
             updated = True
         if updated:
             np.savez_compressed(cache_path, **data)
@@ -1044,7 +952,7 @@ def run(n_models: int = 200, workers: int = 8, out_dir: str = DEFAULT_OUT,
         data = run_all_simulations(n_models, workers, cache_path)
         mi, sf, ssd = _compute_selective_gain_mod(n_seeds=10)
         data['sel_mod_idxs'] = mi; data['sel_freq'] = sf; data['sel_sd'] = ssd
-        data.update(_compute_wbulk_sweep(n_seeds=20))
+        data.update(_compute_homeostatic_comparison(n_seeds=20))
         np.savez_compressed(cache_path, **data)
     save_stats_and_caption(data, out_dir)
     build_figure(data, out_dir)

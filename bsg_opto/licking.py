@@ -4,10 +4,10 @@ Adapts the Lindén et al. (2022) balanced Dale-law motor network from slow spina
 scratching (~0.5-0.8 Hz) to fast mammalian brainstem rhythmic licking (6-8 Hz,
 IRt/hypoglossal XII premotor rhythm generator) via two synergistic mechanisms:
   1. Faster mammalian membrane/synaptic timescale: tau_V = 18 ms (vs. 50 ms).
-  2. Phase-shifted rotational E/I connectivity (N = 300, C = 0.15, W_bulk = 0.58,
-     rot_alpha = 0.68, rot_psi_deg = 40 deg) obeying strict Dale's law and exact
+  2. Phase-shifted rotational E/I connectivity (N = 400, C = 0.15, W_bulk = 0.65,
+     rot_alpha = 0.50, rot_psi_deg = 40 deg) obeying strict Dale's law and exact
      per-neuron E/I in-degree balance (W @ 1 = 0), which isolates a fast complex-
-     conjugate rotational eigenmode (lambda_1 ≈ 1.00 ± 0.85i) cleanly outside the
+     conjugate rotational eigenmode (lambda_1 ≈ 0.97 ± 0.81i) cleanly outside the
      random bulk.
 
 Fully compatible with `dt = 1 ms` `spinalsim` / `simulate_batch` and all `bsg_opto`
@@ -24,12 +24,12 @@ from .config import NeuronConfig
 @dataclass(frozen=True)
 class LickingNetworkConfig:
     """Parameters for the 6-8 Hz balanced Dale-law brainstem licking network."""
-    N: int = 300
+    N: int = 400
     C: float = 0.15
     frac_inh: float = 0.5
     g: float = 1.0
-    W_bulk: float = 0.58
-    rot_alpha: float = 0.68
+    W_bulk: float = 0.65
+    rot_alpha: float = 0.50
     rot_psi_deg: float = 40.0
     seed: int = 1
 
@@ -49,12 +49,12 @@ def licking_neuron_config(**overrides) -> NeuronConfig:
 
 
 def generate_W_licking(
-    N: int = 300,
+    N: int = 400,
     C: float = 0.15,
     frac_inh: float = 0.5,
     g: float = 1.0,
-    W_bulk: float = 0.58,
-    rot_alpha: float = 0.68,
+    W_bulk: float = 0.65,
+    rot_alpha: float = 0.50,
     rot_psi_deg: float = 40.0,
     seed: int = 1,
 ) -> np.ndarray:

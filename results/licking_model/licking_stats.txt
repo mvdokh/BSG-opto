@@ -1,26 +1,26 @@
 === 6-8 Hz Licking BSG Model Summary ===
-Parameters: N=300 (150E/150I), C=0.15, g=1.0, W_bulk=0.58, rot_alpha=0.68, rot_psi=40.0 deg, tau_V=18 ms, dt=1 ms
-Seed 1 leading eigval: 0.961 +/- 0.832i
+Parameters: N=400 (200E/200I), C=0.15, g=1.0, W_bulk=0.65, rot_alpha=0.5, rot_psi=40.0 deg, tau_V=18 ms, dt=1 ms
+Seed 1 leading eigval: 0.991 +/- 0.852i
 200-model ensemble at D = 20:
   Rhythmic (>=2 sp/s): 200/200 (100.0%)
-  Inside 6-8 Hz      : 200/200 (100.0%)
-  Median rate SD     : 15.26 sp/s (IQR 14.55-15.90)
-  Median freq        : 7.25 Hz (5th-95th: 6.75-7.75 Hz, mean 7.28+/-0.30 Hz)
-  Median spec conc   : 0.967
-  Median onset D_th  : 13.0 (IQR 13.0-13.0)
+  Inside 6-8 Hz      : 199/200 (99.5%)
+  Median rate SD     : 13.12 sp/s (IQR 12.52-13.87)
+  Median freq        : 7.25 Hz (5th-95th: 7.00-7.75 Hz, mean 7.33+/-0.29 Hz)
+  Median spec conc   : 0.971
+  Median onset D_th  : 14.0 (IQR 13.0-14.0)
 
 Parameter ablation (30 seeds each, D = 20):
-  Original BSG (N=200, C=0.1, τ=50 ms)          | rhy=26/30 ( 86.7%) | med SD= 6.64 sp/s | mean f=0.40+/-0.25 Hz
-  More neurons only (N=500, τ=50 ms)            | rhy=29/30 ( 96.7%) | med SD= 7.91 sp/s | mean f=0.39+/-0.18 Hz
-  Denser conn. only (C=0.25, τ=50 ms)           | rhy=27/30 ( 90.0%) | med SD= 6.76 sp/s | mean f=0.54+/-0.25 Hz
-  Higher gain only (gain=2.0, τ=50 ms)          | rhy=30/30 (100.0%) | med SD=19.10 sp/s | mean f=0.51+/-0.36 Hz
-  Faster τ_V only (τ=18 ms, random W)           | rhy=21/30 ( 70.0%) | med SD= 7.79 sp/s | mean f=1.30+/-0.78 Hz
-  Rotational W only (α=0.68, ψ=40°, τ=50 ms)    | rhy=30/30 (100.0%) | med SD=14.22 sp/s | mean f=2.67+/-0.13 Hz
-  Licking BSG (N=300, C=0.15, rot. W, τ=18 ms)  | rhy=30/30 (100.0%) | med SD=15.34 sp/s | mean f=7.28+/-0.31 Hz
+  Original BSG ($N$=200, $C$=0.1, $\tau_V$=50 ms) | rhy=26/30 ( 86.7%) | med SD= 6.64 sp/s | mean f=0.40+/-0.25 Hz
+  More neurons only ($N$=500, $\tau_V$=50 ms)   | rhy=29/30 ( 96.7%) | med SD= 7.91 sp/s | mean f=0.39+/-0.18 Hz
+  Denser conn. only ($C$=0.25, $\tau_V$=50 ms)  | rhy=27/30 ( 90.0%) | med SD= 6.76 sp/s | mean f=0.54+/-0.25 Hz
+  Higher gain only (gain=2.0, $\tau_V$=50 ms)   | rhy=30/30 (100.0%) | med SD=19.10 sp/s | mean f=0.51+/-0.36 Hz
+  Faster $\tau_V$ only ($\tau_V$=18 ms, random $W$) | rhy=21/30 ( 70.0%) | med SD= 7.79 sp/s | mean f=1.30+/-0.78 Hz
+  Rotational $W$ only ($\alpha$=0.5, $\psi$=40°, $\tau_V$=50 ms) | rhy=30/30 (100.0%) | med SD=11.81 sp/s | mean f=2.67+/-0.13 Hz
+  Licking BSG ($N$=400, $C$=0.15, rot. $W$, $\tau_V$=18 ms) | rhy=30/30 (100.0%) | med SD=13.02 sp/s | mean f=7.32+/-0.30 Hz
 
 Uniform gain modulation (n = 20 networks, D = 20):
-  g=1.05: f=7.29 Hz, SD=8.9 sp/s; g=1.10: f=7.28 Hz, SD=11.7 sp/s; g=1.15: f=7.28 Hz, SD=13.6 sp/s; g=1.20: f=7.28 Hz, SD=15.3 sp/s; g=1.25: f=7.29 Hz, SD=16.7 sp/s; g=1.30: f=7.28 Hz, SD=17.9 sp/s; g=1.35: f=7.28 Hz, SD=19.0 sp/s; g=1.40: f=7.29 Hz, SD=20.0 sp/s; g=1.45: f=7.29 Hz, SD=20.8 sp/s; g=1.50: f=7.29 Hz, SD=21.6 sp/s
+  g=1.05: f=7.29 Hz, SD=5.4 sp/s; g=1.10: f=7.30 Hz, SD=9.0 sp/s; g=1.15: f=7.31 Hz, SD=11.3 sp/s; g=1.20: f=7.31 Hz, SD=13.1 sp/s; g=1.25: f=7.33 Hz, SD=14.6 sp/s; g=1.30: f=7.33 Hz, SD=15.9 sp/s; g=1.35: f=7.31 Hz, SD=17.1 sp/s; g=1.40: f=7.31 Hz, SD=18.1 sp/s; g=1.45: f=7.31 Hz, SD=19.1 sp/s; g=1.50: f=7.31 Hz, SD=19.9 sp/s
 Selective gain modulation (n = 10 networks, D = 20, top/bot 15%):
-  m=-0.50: f=6.47+/-0.28 Hz, SD=14.8 sp/s; m=-0.40: f=6.65+/-0.34 Hz, SD=15.0 sp/s; m=-0.30: f=6.88+/-0.36 Hz, SD=15.2 sp/s; m=-0.20: f=6.97+/-0.38 Hz, SD=15.2 sp/s; m=-0.10: f=7.12+/-0.36 Hz, SD=15.3 sp/s; m=+0.00: f=7.28+/-0.34 Hz, SD=15.2 sp/s; m=+0.10: f=7.45+/-0.38 Hz, SD=15.2 sp/s; m=+0.20: f=7.58+/-0.40 Hz, SD=15.0 sp/s; m=+0.30: f=7.72+/-0.39 Hz, SD=14.8 sp/s; m=+0.40: f=7.90+/-0.44 Hz, SD=14.6 sp/s; m=+0.50: f=8.03+/-0.38 Hz, SD=14.3 sp/s
+  m=-0.50: f=6.22+/-0.31 Hz, SD=12.7 sp/s; m=-0.40: f=6.45+/-0.33 Hz, SD=12.9 sp/s; m=-0.30: f=6.70+/-0.33 Hz, SD=13.1 sp/s; m=-0.20: f=6.88+/-0.32 Hz, SD=13.2 sp/s; m=-0.10: f=7.08+/-0.39 Hz, SD=13.3 sp/s; m=+0.00: f=7.28+/-0.36 Hz, SD=13.3 sp/s; m=+0.10: f=7.40+/-0.34 Hz, SD=13.3 sp/s; m=+0.20: f=7.60+/-0.36 Hz, SD=13.2 sp/s; m=+0.30: f=7.75+/-0.39 Hz, SD=13.1 sp/s; m=+0.40: f=7.97+/-0.38 Hz, SD=13.0 sp/s; m=+0.50: f=8.12+/-0.41 Hz, SD=12.8 sp/s
 
-BSG-opto compatibility check (10% E cells, var. light I_max=40, n=20 draws): D=0: 0.28+/-0.00 sp/s; D=12: 3.63+/-1.56 sp/s (max 6.18 sp/s)
+BSG-opto compatibility check (10% E cells, var. light I_max=40, n=20 draws): D=0: 0.29+/-0.01 sp/s; D=12: 6.94+/-0.66 sp/s (max 8.26 sp/s)
