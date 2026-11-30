@@ -50,7 +50,7 @@ from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
 from bsg_opto.config import ChR2Config, ProtocolConfig, RESULTS_DIR
 from bsg_opto.licking import LickingNetwork, LickingNetworkConfig, licking_neuron_config
-from bsg_opto.opsin import chr2_current, draw_variable_light
+from bsg_opto.opsin import chr2_current, draw_variable_light, pick_random_exc
 from bsg_opto.simulate import make_batched_ext, simulate_batch
 from bsg_opto.analysis import jacobian_eigs, leading_real_eig, nerve_readout, unlit_mean
 from bsg_opto.experiments.opto_threshold_figure import add_panel_label_xy, configure_publication_style
@@ -146,23 +146,25 @@ def _simulate_freq_batch(W, cols, ops, proto, cfg, neuron, seed, light=True, rec
 
 def run_simulations(cache_path: str) -> dict:
     t_start = time.time()
-    net = LickingNetwork(LickingNetworkConfig(seed=1))
+    cfg_net = LickingNetworkConfig(seed=1)
+    net = LickingNetwork(cfg_net)
     neuron = licking_neuron_config()
     # 4.0 s protocol: 1.0 s pre-laser, 2.0 s laser (1.0-3.0 s, ~15 lick cycles), 1.0 s post-laser
     proto = ProtocolConfig(T=4000, stim_on=1000, stim_off=3000, analysis_delay=500, post_delay=200)
-    n_stim = 15  # 10% of 150 E cells
-    print(f'[lick-opto] Network N={net.N} ({net.N_exc}E/{net.N_inh}I), tau_V={neuron.tau_V} ms, '
+    n_stim = int(round(0.10 * net.N_exc))  # 10% of excitatory cells
+    print(f'[lick-opto] Network N={net.N} ({net.N_exc}E/{net.N_inh}I), C={cfg_net.C}, '
+          f'alpha={cfg_net.rot_alpha}, W_bulk={cfg_net.W_bulk}, tau_V={neuron.tau_V} ms, '
           f'lam1={net.leading_eigval:.3f}, n_stim={n_stim} (10% E)', flush=True)
 
-    # ---- A. Full 1-ms representative examples for panels b, c, d (median draw 7) ----
+    # ---- A. Full 1-ms representative examples for panels b, c, d (draw 7, I_max = 40) ----
     ex_draw = 7
     op_ex, phi_ex = draw_variable_light(net.N_exc, n_stim, ex_draw)
-    chr2_main = ChR2Config(i_max=80.0, desensitize=True)
+    chr2_main = ChR2Config(i_max=40.0, desensitize=True)
     ex_cols = [
         dict(base=0.0,  op=None,  phi=None),                 # 0: D=0 no laser
-        dict(base=0.0,  op=op_ex, phi=phi_ex, i_max=80.0),   # 1: D=0 + 10% E var desens laser (Panel b)
+        dict(base=0.0,  op=op_ex, phi=phi_ex, i_max=40.0),   # 1: D=0 + 10% E var desens laser (Panel b)
         dict(base=12.0, op=None,  phi=None),                 # 2: D=12 no laser
-        dict(base=12.0, op=op_ex, phi=phi_ex, i_max=80.0),   # 3: D=12 + 10% E var desens laser (Panel c)
+        dict(base=12.0, op=op_ex, phi=phi_ex, i_max=40.0),   # 3: D=12 + 10% E var desens laser (Panel c)
         dict(base=20.0, op=None,  phi=None),                 # 4: D=20 no laser reference (Panel d)
     ]
     out_ex = simulate_batch(
@@ -288,7 +290,29 @@ def run_simulations(cache_path: str) -> dict:
             if s < 12:
                 l_mat[i, s] = leading_real_eig(net.W, Vm_cv[:, k], neuron)
         curves_osc[cname], curves_freq[cname], curves_lam[cname] = o_mat, f_mat, l_mat
-    print(f'  Panels h-j (drive curves + freq + Re lam) done ({time.time()-t_start:.1f}s)', flush=True)
+    print(f'  Panels h-i (drive curves + freq + Re lam) done ({time.time()-t_start:.1f}s)', flush=True)
+
+    # ---- E. Panel j: 500 random 10% E-cell shuffles on the same fixed network (seed = 1) ----
+    N_shuf = 500
+    ops_shuf = np.stack([pick_random_exc(net.N_exc, n_stim, 10000 + s) for s in range(N_shuf)])
+    phis_shuf = np.stack([np.random.default_rng(20000 + s).uniform(0.0, 1.0, n_stim) for s in range(N_shuf)])
+
+    def _run_shuf_pool(D: float, imax: float, seed_s: int):
+        cfg_s = ChR2Config(i_max=imax, desensitize=True)
+        cols_s = [dict(base=D, op=ops_shuf[s], phi=phis_shuf[s], i_max=imax) for s in range(N_shuf)]
+        out_s = simulate_batch(
+            net.W, proto.T, make_batched_ext(net.N, cols_s, proto, cfg_s, light=True),
+            N_shuf, neuron=neuron, seed=seed_s,
+            windows={'on': proto.analysis_win}, snap_cols=(), dtype=np.float32,
+        )
+        osc_s = np.array([unlit_mean(out_s['on']['sd'][:, s], ops_shuf[s]) for s in range(N_shuf)])
+        lam_s = np.array([leading_real_eig(net.W, out_s['on']['Vmean'][:, s], neuron) for s in range(50)])
+        return osc_s, lam_s
+
+    shuf_d0_var40, shuf_d0_lam40 = _run_shuf_pool(0.0, 40.0, seed_s=701)
+    shuf_d12_var40, shuf_d12_lam40 = _run_shuf_pool(12.0, 40.0, seed_s=702)
+    print(f'  Panel j (500 shuffles) done ({time.time()-t_start:.1f}s): '
+          f'D=0 {100*(shuf_d0_var40>=2).mean():.1f}%, D=12 {100*(shuf_d12_var40>=2).mean():.1f}%', flush=True)
 
     data = dict(
         W=net.W, phase=net.phase, phase_sort=net.phase_sort, ei_sort=net.ei_phase_sort(),
@@ -301,6 +325,8 @@ def run_simulations(cache_path: str) -> dict:
         ctrl_osc=ctrl_osc, ctrl_freq=ctrl_freq, ctrl_lam=ctrl_lam,
         grid_var=grid_var, grid_step=grid_step,
         grid_var_freq=grid_var_freq, grid_step_freq=grid_step_freq,
+        shuf_d0_var40=shuf_d0_var40, shuf_d0_lam40=shuf_d0_lam40,
+        shuf_d12_var40=shuf_d12_var40, shuf_d12_lam40=shuf_d12_lam40,
     )
     for k in curves_osc:
         data[f'osc_{k}'] = curves_osc[k]
@@ -313,7 +339,7 @@ def run_simulations(cache_path: str) -> dict:
     return data
 
 
-def draw_licking_opto_schematic(ax):
+def draw_licking_opto_schematic(ax, cfg: LickingNetworkConfig = LickingNetworkConfig()):
     """Minimalist schematic of the 6-8 Hz Licking BSG network + 10% E optogenetic protocol."""
     ax.set_xlim(-0.2, 11.4)
     ax.set_ylim(-0.1, 5.7)
@@ -323,18 +349,19 @@ def draw_licking_opto_schematic(ax):
     c_I = '#3B6EA5'
     c_op = '#B8252A'
     c_las = '#1E88E5'
+    n_stim = int(round(0.10 * cfg.N_exc))
 
     e_box = FancyBboxPatch((0.15, 1.50), 4.10, 2.45, boxstyle='round,pad=0.12,rounding_size=0.38',
                            fc='#FDF1ED', ec=c_E, lw=0.95)
     ax.add_patch(e_box)
     ax.text(2.20, 3.58, 'Excitatory (E)', ha='center', va='center', fontsize=5.6,
             fontweight='bold', color='#8C2D19')
-    ax.text(2.20, 3.06, '$N = 150$', ha='center', va='center', fontsize=5.1, color='#555555')
+    ax.text(2.20, 3.06, f'$N = {cfg.N_exc}$', ha='center', va='center', fontsize=5.1, color='#555555')
 
     op_box = FancyBboxPatch((0.36, 1.66), 3.68, 0.88, boxstyle='round,pad=0.05,rounding_size=0.22',
                             fc='#FCE0E0', ec=c_op, lw=0.9)
     ax.add_patch(op_box)
-    ax.text(2.20, 2.10, '10% ChR2 ($n = 15$)', ha='center', va='center', fontsize=4.6,
+    ax.text(2.20, 2.10, f'10% ChR2 ($n = {n_stim}$)', ha='center', va='center', fontsize=3.85,
             fontweight='bold', color=c_op)
 
     i_box = FancyBboxPatch((6.95, 1.50), 4.10, 2.45, boxstyle='round,pad=0.12,rounding_size=0.38',
@@ -342,7 +369,7 @@ def draw_licking_opto_schematic(ax):
     ax.add_patch(i_box)
     ax.text(9.00, 3.22, 'Inhibitory (I)', ha='center', va='center', fontsize=5.6,
             fontweight='bold', color='#1F456E')
-    ax.text(9.00, 2.52, '$N = 150$', ha='center', va='center', fontsize=5.1, color='#555555')
+    ax.text(9.00, 2.52, f'$N = {cfg.N_inh}$', ha='center', va='center', fontsize=5.1, color='#555555')
     ax.text(9.00, 1.92, '$\\tau_V = 18$ ms', ha='center', va='center', fontsize=4.8, color='#444444')
 
     arr_ei = FancyArrowPatch((4.38, 3.10), (6.82, 3.10), connectionstyle='arc3,rad=-0.26',
@@ -351,8 +378,8 @@ def draw_licking_opto_schematic(ax):
                              arrowstyle='-|>,head_length=3.2,head_width=1.8', lw=0.9, color=c_I)
     ax.add_patch(arr_ei)
     ax.add_patch(arr_ie)
-    ax.text(5.60, 3.84, '$C = 0.15$', ha='center', va='center', fontsize=5.0, color='#333333')
-    ax.text(5.60, 1.00, 'rot. $W$\n($\\psi = 40^\\circ$)', ha='center', va='center',
+    ax.text(5.60, 3.84, f'$C = {cfg.C:g}$', ha='center', va='center', fontsize=5.0, color='#333333')
+    ax.text(5.60, 1.00, f'rot. $W$\n($\\psi = {int(round(cfg.rot_psi_deg))}^\\circ$)', ha='center', va='center',
             fontsize=4.6, color='#333333', linespacing=1.15)
 
     ax.text(5.60, 5.32, 'Global tonic drive $D$ (0–20)', ha='center', va='center',
@@ -368,29 +395,44 @@ def draw_licking_opto_schematic(ax):
                 arrowprops=dict(arrowstyle='-|>', lw=1.35, color=c_las, shrinkA=0, shrinkB=0))
 
 
+def _estimate_d_th(drives: np.ndarray, ctrl_mean: np.ndarray, thr: float = 2.0) -> float:
+    idx = np.where(ctrl_mean >= thr)[0]
+    if idx.size == 0 or idx[0] == 0:
+        return 13.0
+    k = int(idx[0])
+    y0, y1 = float(ctrl_mean[k - 1]), float(ctrl_mean[k])
+    frac = (thr - y0) / max(y1 - y0, 1e-9)
+    return float(drives[k - 1] + frac * (drives[k] - drives[k - 1]))
+
+
 def save_stats_and_caption(data: dict, out_dir: str):
+    cfg = LickingNetworkConfig(seed=1)
+    n_stim = int(round(0.10 * cfg.N_exc))
     e_mean = data['e_osc'].mean(-1)
     e_lam_max = data['e_lam'].mean(-1).max()
     drives = data['drives']
     ctrl_m = data['ctrl_osc'].mean(-1)
+    d_th = _estimate_d_th(drives, ctrl_m)
     v40_m = data['osc_var_des_40'].mean(-1)
     v80_m = data['osc_var_des_80'].mean(-1)
     u40_m = data['osc_uni_des_40'].mean(-1)
     s40_m = data['osc_uni_step_40'].mean(-1)
     s160_m = data['osc_uni_step_160'].mean(-1)
 
-    v80_f12 = data['freq_var_des_80'][12]
-    v80_o12 = data['osc_var_des_80'][12]
-    s40_f12 = data['freq_uni_step_40'][12]
-    ctrl_f20 = data['freq_var_des_80'][20]
+    v40_f12 = data['freq_var_des_40'][12]
+    v40_o12 = data['osc_var_des_40'][12]
     ctrl_f20_nl = data['ctrl_freq'][20]
+    sh0 = data['shuf_d0_var40']
+    sh12 = data['shuf_d12_var40']
+    sh0_lam = data['shuf_d0_lam40']
 
     lines = [
-        '=== 6-8 Hz Licking BSG Optogenetic Gating Summary (N=300, 150E/150I, 10% E = 15 ChR2 cells, tau_V=18 ms) ===',
+        f'=== 6-8 Hz Licking BSG Optogenetic Gating Summary (N={cfg.N}, {cfg.N_exc}E/{cfg.N_inh}I, C={cfg.C}, alpha={cfg.rot_alpha}, W_bulk={cfg.W_bulk}, 10% E = {n_stim} ChR2 cells, tau_V=18 ms) ===',
+        f'Estimated no-laser threshold D_th = {d_th:.2f}',
         f'Rest (D = 0) across 36 intensity x desensitization regimes (I_max=10..320, I_ss/I_peak=0.1..1.0 & var phi):',
         f'  Max mean unlit rate SD = {e_mean.max():.2f} sp/s, max mean Re(lambda_max) = {e_lam_max:.3f} (< 1.0 everywhere)',
         '',
-        'Representative examples (seed 1, median draw 7, var. light + ChR2 desens., I_max = 80):',
+        'Representative examples (seed 1, draw 7, var. light + ChR2 desens., I_max = 40):',
         f'  D= 0 + laser : unlit rate SD = {data["ex_osc_on"][1]:.2f} sp/s, Re(lam) = {data["ex_lam_max"][1].real:.2f}',
         f'  D=12 + laser : unlit rate SD = {data["ex_osc_on"][3]:.2f} sp/s (pre={data["ex_osc_pre"][3]:.2f}, post={data["ex_osc_post"][3]:.2f}), '
         f'freq = {data["ex_freq_on"][3]:.2f} Hz, Re(lam) = {data["ex_lam_max"][3].real:.2f}',
@@ -404,31 +446,34 @@ def save_stats_and_caption(data: dict, out_dir: str):
         f'  No-desens step (I=40): D=0:{s40_m[0]:.2f} | D=8:{s40_m[8]:.2f} | D=10:{s40_m[10]:.2f} | D=12:{s40_m[12]:.2f} | D=13:{s40_m[13]:.2f} | D=14:{s40_m[14]:.2f} | D=20:{s40_m[20]:.2f}',
         f'  No-desens step(I=160): D=0:{s160_m[0]:.2f} | D=8:{s160_m[8]:.2f} | D=10:{s160_m[10]:.2f} | D=12:{s160_m[12]:.2f} | D=13:{s160_m[13]:.2f} | D=14:{s160_m[14]:.2f} | D=20:{s160_m[20]:.2f}',
         '',
+        f'Panel j (500 random {n_stim}-cell shuffles on fixed seed=1 network, var. light I_max = 40):',
+        f'  D= 0 : mean={sh0.mean():.2f}+/-{sh0.std():.2f} sp/s, med={np.median(sh0):.2f}, range=[{sh0.min():.2f}, {sh0.max():.2f}], >=2 sp/s: {int((sh0>=2).sum())}/500 ({100*(sh0>=2).mean():.1f}%), max Re lam={sh0_lam.max():.3f}',
+        f'  D=12 : mean={sh12.mean():.2f}+/-{sh12.std():.2f} sp/s, med={np.median(sh12):.2f}, range=[{sh12.min():.2f}, {sh12.max():.2f}], >=2 sp/s: {int((sh12>=2).sum())}/500 ({100*(sh12>=2).mean():.1f}%)',
+        '',
         'Evoked licking frequency (Hz):',
         f'  No laser at D=20           : {ctrl_f20_nl.mean():.2f} +/- {ctrl_f20_nl.std():.2f} Hz',
-        f'  Var. desens (I=80) at D=12 : {v80_f12[v80_o12>=2].mean():.2f} +/- {v80_f12[v80_o12>=2].std():.2f} Hz (n={int((v80_o12>=2).sum())}/30 rhythmic)',
-        f'  Step (I=40) at D=12        : {s40_f12.mean():.2f} +/- {s40_f12.std():.2f} Hz',
+        f'  Var. desens (I=40) at D=12 : {v40_f12[v40_o12>=2].mean():.2f} +/- {v40_f12[v40_o12>=2].std():.2f} Hz (n={int((v40_o12>=2).sum())}/30 rhythmic)',
     ]
     txt = '\n'.join(lines)
     print(txt, flush=True)
     with open(os.path.join(out_dir, 'licking_opto_stats.txt'), 'w') as fh:
         fh.write(txt + '\n')
 
-    md_caption = f"""**Optogenetic gating of 6–8 Hz rhythmic licking in the Licking BSG model across illumination intensities and ChR2 desensitization regimes.**
+    md_caption = f"""**Optogenetic gating of 6–8 Hz rhythmic licking in the Licking BSG model across illumination intensities, ChR2 desensitization regimes, and random 10% E-cell subsets.**
 
-**a**, Top: Schematic of the balanced Dale-law Licking BSG network ($N = 300$: 150 E / 150 I, $C = 0.15$, $g = 1.0$, $\\tau_V = 18$ ms, phase-shifted rotational connectivity $W$ with $\\alpha = 0.68$, $\\psi = 40^\\circ$) receiving uniform global tonic drive $D \\in [0, 20]$ and a 2 s 473 nm laser pulse (1–3 s) targeting a random 10% subset of excitatory neurons ($n = 15$ ChR2-expressing E cells). Bottom: Normalized ChR2 photocurrent waveforms comparing an idealized non-desensitizing step ($I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 1$, dashed teal), uniform fixed desensitization ($I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 0.3$, purple), and intensity-dependent desensitization under spatially varying illumination ($\\varphi = 0.75$ and $0.30$, red; stronger illumination drives faster, deeper desensitization).
+**a**, Top: Schematic of the balanced Dale-law Licking BSG network ($N = {cfg.N}$: {cfg.N_exc} E / {cfg.N_inh} I, $C = {cfg.C:g}$, $g = 1.0$, $W_{{\\mathrm{{bulk}}}} = {cfg.W_bulk:g}$, $\\tau_V = 18$ ms, phase-shifted rotational connectivity $W$ with $\\alpha = {cfg.rot_alpha:g}$, $\\psi = {int(round(cfg.rot_psi_deg))}^\\circ$) receiving uniform global tonic drive $D \\in [0, 20]$ and a 2 s 473 nm laser pulse (1–3 s) targeting a random 10% subset of excitatory neurons ($n = {n_stim}$ ChR2-expressing E cells). Bottom: Normalized ChR2 photocurrent waveforms comparing an idealized non-desensitizing step ($I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 1$, dashed teal), uniform fixed desensitization ($I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 0.3$, purple), and intensity-dependent desensitization under spatially varying illumination ($\\varphi = 0.75$ and $0.30$, red; stronger illumination drives faster, deeper desensitization).
 
-**b–d**, Representative E/I phase-sorted population firing-rate rasters (top, in sp/s; arrowheads mark the 15 illuminated E cells shaded by light factor $\\varphi$) and hypoglossal (XII) protractor/retractor motor-nerve readouts (bottom, shared scale; 0.5–3.5 s window, blue bar marks 2 s laser ON, 1–3 s) under variable-light desensitizing ChR2 ($I_{{\\max}} = 80$): **b**, at rest ($D = 0$), 10% E-cell photostimulation fails to induce rhythmic licking (unlit amplitude $\\mathrm{{s.d.}} = {data['ex_osc_on'][1]:.2f}$ sp/s, $\\mathrm{{Re}}\\,\\lambda_{{\\max}} = {data['ex_lam_max'][1].real:.2f} < 1$); **c**, near the bifurcation threshold ($D = 12$, silent before laser: {data['ex_osc_pre'][3]:.2f} sp/s), the identical 2 s laser pulse gates sustained {data['ex_freq_on'][3]:.2f} Hz rotational licking waves and alternating XII bursts ($\\mathrm{{s.d.}} = {data['ex_osc_on'][3]:.2f}$ sp/s, $\\mathrm{{Re}}\\,\\lambda_{{\\max}} = {data['ex_lam_max'][3].real:.2f} > 1$) that cease cleanly after laser offset (post: {data['ex_osc_post'][3]:.2f} sp/s); **d**, reference spontaneous licking driven solely by suprathreshold tonic drive ($D = 20$, no laser: $\\mathrm{{s.d.}} = {data['ex_osc_on'][4]:.2f}$ sp/s, $f = {data['ex_freq_on'][4]:.2f}$ Hz).
+**b–d**, Representative E/I phase-sorted population firing-rate rasters (top, in sp/s; arrowheads mark the {n_stim} illuminated E cells shaded by light factor $\\varphi$) and hypoglossal (XII) protractor/retractor motor-nerve readouts (bottom, shared scale; 0.5–3.5 s window, blue bar marks 2 s laser ON, 1–3 s) under variable-light desensitizing ChR2 ($I_{{\\max}} = 40$): **b**, at rest ($D = 0$), 10% E-cell photostimulation fails to induce rhythmic licking (unlit amplitude $\\mathrm{{s.d.}} = {data['ex_osc_on'][1]:.2f}$ sp/s, $\\mathrm{{Re}}\\,\\lambda_{{\\max}} = {data['ex_lam_max'][1].real:.2f} < 1$); **c**, near the bifurcation threshold ($D = 12$, silent before laser: {data['ex_osc_pre'][3]:.2f} sp/s), the identical 2 s laser pulse gates sustained {data['ex_freq_on'][3]:.2f} Hz rotational licking waves and alternating XII bursts ($\\mathrm{{s.d.}} = {data['ex_osc_on'][3]:.2f}$ sp/s, $\\mathrm{{Re}}\\,\\lambda_{{\\max}} = {data['ex_lam_max'][3].real:.2f} > 1$) that cease cleanly after laser offset (post: {data['ex_osc_post'][3]:.2f} sp/s); **d**, reference spontaneous licking driven solely by suprathreshold tonic drive ($D = 20$, no laser: $\\mathrm{{s.d.}} = {data['ex_osc_on'][4]:.2f}$ sp/s, $f = {data['ex_freq_on'][4]:.2f}$ Hz).
 
-**e**, Complete rest-state ($D = 0$) phase space across peak photocurrent $I_{{\\max}} = 10\\text{{–}}320$ and ChR2 steady-state desensitization ratio $I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 0.1\\text{{–}}1.0$ plus spatially varying illumination (`var. φ`; $n = 30$ random 15-cell subsets per cell). Across all 36 regimes, 10% E-cell photostimulation fails to trigger licking (maximum mean unlit amplitude $\\mathrm{{s.d.}} = {e_mean.max():.2f}$ sp/s; maximum mean $\\mathrm{{Re}}\\,\\lambda_{{\\max}} = {e_lam_max:.2f} < 1$).
+**e**, Complete rest-state ($D = 0$) phase space across peak photocurrent $I_{{\\max}} = 10\\text{{–}}320$ and ChR2 steady-state desensitization ratio $I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 0.1\\text{{–}}1.0$ plus spatially varying illumination (`var. φ`; $n = 30$ random {n_stim}-cell subsets per tile). Across all 36 regimes, 10% E-cell photostimulation fails to trigger licking (maximum mean unlit amplitude $\\mathrm{{s.d.}} = {e_mean.max():.2f}$ sp/s; maximum mean $\\mathrm{{Re}}\\,\\lambda_{{\\max}} = {e_lam_max:.2f} < 1$).
 
-**f, g**, Mean unlit oscillation amplitude (rate s.d., sp/s; shared colour scale with **e**, $n = 20$ subsets per cell) across background tonic drive $D = 0\\text{{–}}20$ and peak photocurrent $I_{{\\max}}$ (`Off` and `5–320`) for **f**, realistic desensitizing ChR2 with variable illumination (`var. φ`), and **g**, idealized non-desensitizing step current ($I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 1$). Dotted cyan line marks the spontaneous no-laser bifurcation threshold ($D_{{\\mathrm{{th}}}} \\approx 13.5$); dashed white contour marks $\\mathrm{{s.d.}} = 2$ sp/s. Removing desensitization lowers the gating drive window from $D \\approx 10\\text{{–}}13$ down to $D \\approx 8\\text{{–}}13$, while excessive non-desensitizing photocurrent ($I_{{\\max}} \\ge 160$) induces saturation suppression by pushing neurons onto the flat saturation region of the firing-rate transfer function.
+**f, g**, Mean unlit oscillation amplitude (rate s.d., sp/s; shared colour scale with **e**, $n = 20$ subsets per tile) across background tonic drive $D = 0\\text{{–}}20$ and peak photocurrent $I_{{\\max}}$ (`Off` and `5–320`) for **f**, realistic desensitizing ChR2 with variable illumination (`var. φ`), and **g**, idealized non-desensitizing step current ($I_{{\\mathrm{{ss}}}}/I_{{\\mathrm{{peak}}}} = 1$). Dotted cyan line marks the spontaneous no-laser bifurcation threshold ($D_{{\\mathrm{{th}}}} \\approx {d_th:.1f}$); dashed white contour marks $\\mathrm{{s.d.}} = 2$ sp/s. Removing desensitization lowers the gating drive window, while excessive non-desensitizing photocurrent ($I_{{\\max}} \\ge 160$) induces saturation suppression by pushing neurons onto the flat saturation region of the firing-rate transfer function.
 
-**h**, Mean unlit oscillation amplitude (rate s.d., sp/s; $n = 30$ random 15-cell subsets) across $D = 0\\text{{–}}20$ comparing no laser (black), variable-light desensitizing ChR2 ($I_{{\\max}} = 40$ and $80$, red), uniform desensitizing ChR2 ($I_{{\\max}} = 40$, purple), and non-desensitizing step ($I_{{\\max}} = 40$, dashed teal). At $D = 12$, realistic desensitizing illumination raises amplitude from {ctrl_m[12]:.2f} sp/s (no laser) to {v40_m[12]:.2f} sp/s ($I_{{\\max}} = 40$) and {v80_m[12]:.2f} sp/s ($I_{{\\max}} = 80$), whereas rest ($D = 0$) remains silent ({v40_m[0]:.2f}–{s40_m[0]:.2f} sp/s across all conditions).
+**h**, Mean unlit oscillation amplitude (rate s.d., sp/s; $n = 30$ random {n_stim}-cell subsets) across $D = 0\\text{{–}}20$ comparing no laser (black), variable-light desensitizing ChR2 ($I_{{\\max}} = 40$ and $80$, red), uniform desensitizing ChR2 ($I_{{\\max}} = 40$, purple), and non-desensitizing step ($I_{{\\max}} = 40$, dashed teal). At $D = 12$, realistic desensitizing illumination raises amplitude from {ctrl_m[12]:.2f} sp/s (no laser) to {v40_m[12]:.2f} sp/s ($I_{{\\max}} = 40$) and {v80_m[12]:.2f} sp/s ($I_{{\\max}} = 80$), whereas rest ($D = 0$) remains silent ({v40_m[0]:.2f}–{s40_m[0]:.2f} sp/s across all conditions).
 
 **i**, Leading Jacobian real eigenvalue $\\mathrm{{Re}}\\,\\lambda_{{\\max}}(J)$ across $D = 0\\text{{–}}20$ ($n = 12$ subsets per curve) explaining the state-dependent gating mechanism: at low tonic drive, neurons sit on the shallow subthreshold tail of the transfer function so 10% E-cell photostimulation cannot push $\\mathrm{{Re}}\\,\\lambda_{{\\max}}$ across the Hopf instability boundary ($\\mathrm{{Re}}\\,\\lambda_{{\\max}} = 1$, dashed line); near $D_{{\\mathrm{{th}}}}$, the same photocurrent shifts the population onto steeper gain and crosses unity.
 
-**j**, Peak oscillation frequency (Hz) of gated rhythms across $D = 10\\text{{–}}20$ (plotted where mean unlit $\\mathrm{{s.d.}} \\ge 2$ sp/s; green shading marks the 6–8 Hz physiological licking band). Optogenetically gated licking remains locked within the physiological 6–8 Hz range across illumination intensities and desensitization conditions (e.g., {v80_f12[v80_o12>=2].mean():.2f} $\\pm$ {v80_f12[v80_o12>=2].std():.2f} Hz at $D = 12$, $I_{{\\max}} = 80$, vs. {ctrl_f20_nl.mean():.2f} $\\pm$ {ctrl_f20_nl.std():.2f} Hz spontaneous at $D = 20$), showing that near-threshold photostimulation gates the intrinsic brainstem rhythm without distorting its frequency.
+**j**, Repeated random shuffling of which 10% of excitatory cells ($n = {n_stim}$ of {cfg.N_exc} E cells) receive variable-light desensitizing illumination ($n = 500$ independent subsets per condition on the same fixed `seed = 1` network, $I_{{\\max}} = 40$; horizontal black ticks show median, vertical bars interquartile range; dashed teal line marks the $D = 20$ no-laser mean reference; percentages denote draws with rate $\\mathrm{{s.d.}} \\ge 2$ sp/s). At rest ($D = 0$), shuffling yields universal failure ({sh0.mean():.2f} $\\pm$ {sh0.std():.2f} sp/s, range {sh0.min():.2f}–{sh0.max():.2f} sp/s, {int((sh0>=2).sum())}/500 $\\ge 2$ sp/s, max $\\mathrm{{Re}}\\,\\lambda_{{\\max}} = {sh0_lam.max():.2f}$). Near threshold ($D = 12$), the isolated rotational eigenmode makes gating highly robust across random 10% E subsets ({sh12.mean():.2f} $\\pm$ {sh12.std():.2f} sp/s, median {np.median(sh12):.2f} sp/s, range {sh12.min():.2f}–{sh12.max():.2f} sp/s, {100*(sh12>=2).mean():.1f}% $\\ge 2$ sp/s).
 """
     with open(os.path.join(out_dir, 'Licking_opto_threshold_caption.md'), 'w') as fh:
         fh.write(md_caption)
@@ -437,7 +482,9 @@ def save_stats_and_caption(data: dict, out_dir: str):
 def build_figure(data: dict, out_dir: str):
     configure_publication_style()
     proto = ProtocolConfig(T=4000, stim_on=1000, stim_off=3000, analysis_delay=500, post_delay=200)
-    net = LickingNetwork(LickingNetworkConfig(seed=1), W=data['W'])
+    cfg_net = LickingNetworkConfig(seed=1)
+    net = LickingNetwork(cfg_net, W=data['W'])
+    n_stim = int(round(0.10 * net.N_exc))
 
     COL_CTRL = '#22252A'
     COL_VAR = '#D64045'
@@ -447,7 +494,6 @@ def build_figure(data: dict, out_dir: str):
     COL_LASER = '#1E88E5'
     COL_N1 = '#2B6CB0'
     COL_N2 = '#2F855A'
-    COL_GRN = '#2F855A'
 
     fig = plt.figure(figsize=(7.20, 7.80))
 
@@ -469,16 +515,16 @@ def build_figure(data: dict, out_dir: str):
     ax_g = fig.add_axes([0.654, 0.432, 0.236, 0.182])
     ax_hcbar = fig.add_axes([0.906, 0.432, 0.012, 0.182])
 
-    # Row 3 (y in [0.074, 0.264]): drive curves (h), Hopf boundary (i), evoked licking frequency (j)
-    # Shared legend cleanly floats in open band y in [0.308, 0.348]
+    # Row 3 (y in [0.074, 0.268]): drive curves (h), Hopf boundary (i), 500 random 10% E shuffles (j)
+    # Shared legend cleanly floats in open band y in [0.300, 0.348]
     ax_h = fig.add_axes([0.076, 0.074, 0.242, 0.194])
     ax_i = fig.add_axes([0.402, 0.074, 0.242, 0.194])
-    ax_j = fig.add_axes([0.728, 0.074, 0.234, 0.194])
+    ax_j = fig.add_axes([0.734, 0.074, 0.228, 0.194])
 
     # =========================================================================
     # Panel a: Licking BSG schematic & normalized ChR2 kinetics
     # =========================================================================
-    draw_licking_opto_schematic(ax_schem)
+    draw_licking_opto_schematic(ax_schem, cfg_net)
 
     t_rel = np.arange(-80, 860) / 1000.0
     idx0, idx1 = proto.stim_on - 80, proto.stim_on + 860
@@ -536,12 +582,12 @@ def build_figure(data: dict, out_dir: str):
                                interpolation='none', extent=[0.5, 3.5, net.N, 0])
         axr.axhline(net.N_exc, color='white', lw=0.75, alpha=0.9)
         if idx_p == 0:
-            axr.text(0.59, 18, 'E', color='white', fontsize=5.8, fontweight='bold', va='top', ha='left')
-            axr.text(0.59, net.N_exc + 18, 'I', color='white', fontsize=5.8, fontweight='bold', va='top', ha='left')
+            axr.text(0.59, 0.06 * net.N, 'E', color='white', fontsize=5.8, fontweight='bold', va='top', ha='left')
+            axr.text(0.59, net.N_exc + 0.06 * net.N, 'I', color='white', fontsize=5.8, fontweight='bold', va='top', ha='left')
             axr.set_ylabel('Neuron (phase-sorted)', labelpad=2.5)
-            axr.set_yticks([0, 150, 300])
+            axr.set_yticks([0, net.N_exc, net.N])
         else:
-            axr.set_yticks([0, 150, 300]); axr.set_yticklabels([])
+            axr.set_yticks([0, net.N_exc, net.N]); axr.set_yticklabels([])
 
         axr.set_xticks([1, 2, 3]); axr.set_xticklabels([])
         axr.spines['top'].set_visible(True); axr.spines['right'].set_visible(True)
@@ -550,10 +596,10 @@ def build_figure(data: dict, out_dir: str):
         if lit:
             axr.axvline(1.0, color='white', ls='--', lw=0.65, alpha=0.9)
             axr.axvline(3.0, color='white', ls='--', lw=0.65, alpha=0.9)
-            axr.plot([1.0, 3.0], [-12.0, -12.0], color=COL_LASER, lw=2.3, solid_capstyle='butt', clip_on=False)
+            axr.plot([1.0, 3.0], [-0.04 * net.N, -0.04 * net.N], color=COL_LASER, lw=2.3, solid_capstyle='butt', clip_on=False)
             colors_op = plt.cm.Reds(0.35 + 0.65 * phi_ex)
-            axr.scatter(np.full(op_rows.size, 0.42), op_rows + 0.5, marker='>', s=7.0,
-                        c=colors_op, edgecolors='#222222', linewidths=0.22, clip_on=False)
+            axr.scatter(np.full(op_rows.size, 0.42), op_rows + 0.5, marker='>', s=6.0,
+                        c=colors_op, edgecolors='#222222', linewidths=0.20, clip_on=False)
 
         axr.set_xlim(0.5, 3.5); axr.set_ylim(net.N, 0)
         axr.set_title(ttl, fontsize=6.2, pad=7.5)
@@ -617,6 +663,7 @@ def build_figure(data: dict, out_dir: str):
     drives = data['drives']
     amps_fg = data['amps_fg']
     ctrl_col = data['ctrl_osc'].mean(-1, keepdims=True)
+    d_th = _estimate_d_th(drives, ctrl_col[:, 0])
     mat_f = np.hstack([ctrl_col, data['grid_var']])
     mat_g = np.hstack([ctrl_col, data['grid_step']])
     x_labs_fg = ['Off'] + [f'{int(a)}' for a in amps_fg]
@@ -627,7 +674,7 @@ def build_figure(data: dict, out_dir: str):
     ]):
         axh.imshow(mat, origin='lower', aspect='auto', cmap=h_cmap, norm=h_norm, interpolation='nearest')
         axh.axvline(0.5, color='white', lw=1.1, alpha=0.95)
-        axh.axhline(13.5, color='#80DEEA', ls=':', lw=1.0, alpha=0.95)
+        axh.axhline(d_th, color='#80DEEA', ls=':', lw=1.0, alpha=0.95)
         X_c, Y_c = np.meshgrid(np.arange(1, mat.shape[1]), drives)
         axh.contour(X_c, Y_c, mat[:, 1:], levels=[2.0], colors=['white'],
                     linestyles=['--'], linewidths=[0.95])
@@ -640,12 +687,12 @@ def build_figure(data: dict, out_dir: str):
         axh.spines['top'].set_linewidth(0.55); axh.spines['right'].set_linewidth(0.55)
         if idx_h == 0:
             axh.set_ylabel('Background tonic drive $D$', labelpad=2.2)
-            axh.text(7.35, 14.1, '$D_{\\mathrm{th}}$', color='#1A1A1A', fontsize=5.5,
+            axh.text(7.35, d_th + 0.6, '$D_{\\mathrm{th}}$', color='#1A1A1A', fontsize=5.5,
                      ha='right', va='bottom', fontweight='bold')
-            axh.text(4.3, 8.2, 'SD = 2 sp/s', color='white', fontsize=4.9, ha='center', va='center')
+            axh.text(3.6, 6.0, 'SD = 2 sp/s', color='white', fontsize=4.9, ha='center', va='center')
         else:
             axh.set_yticklabels([])
-            axh.text(7.35, 14.1, '$D_{\\mathrm{th}}$', color='#1A1A1A', fontsize=5.5,
+            axh.text(7.35, d_th + 0.6, '$D_{\\mathrm{th}}$', color='#1A1A1A', fontsize=5.5,
                      ha='right', va='bottom', fontweight='bold')
             axh.text(5.75, 17.6, 'Saturation\nsuppression', color='#1A1A1A', fontsize=4.9,
                      ha='center', va='center', style='italic', fontweight='bold')
@@ -659,7 +706,7 @@ def build_figure(data: dict, out_dir: str):
     cb_h.ax.axhline(2.0, color='white', ls='--', lw=0.9)
 
     # =========================================================================
-    # Row 3: Panels h, i, j (Drive gating, Hopf Re(lambda), Evoked frequency)
+    # Row 3: Panels h, i, j (Drive gating, Hopf Re(lambda), 500 random 10% E shuffles)
     # =========================================================================
     curve_defs = [
         ('ctrl',        data['ctrl_osc'],        data['ctrl_lam'],        data['ctrl_freq'],        COL_CTRL,  '-',               1.50, 'No laser (tonic $D$ only)'),
@@ -669,9 +716,12 @@ def build_figure(data: dict, out_dir: str):
         ('uni_step_40', data['osc_uni_step_40'], data['lam_uni_step_40'], data['freq_uni_step_40'], COL_STEP,  (0, (3.0, 1.5)),   1.20, 'No desens. step ($I_{\\max}=40$)'),
     ]
 
+    COL_NEAR_BG = '#F6D365'
+    COL_NEAR_TX = '#8A5A00'
+
     # Panel h: Oscillation amplitude (rate SD, sp/s) vs D
-    ax_h.axvspan(9.5, 13.5, color='#FDE8E8', alpha=0.75, lw=0, zorder=0)
-    ax_h.axvline(13.5, color='#777777', ls=':', lw=0.75, zorder=1)
+    ax_h.axvspan(9.5, d_th, color=COL_NEAR_BG, alpha=0.28, lw=0, zorder=0)
+    ax_h.axvline(d_th, color='#777777', ls=':', lw=0.75, zorder=1)
     ax_h.axhline(2.0, color='#999999', ls=(0, (2.5, 2.0)), lw=0.65, alpha=0.85, zorder=1)
     legend_handles = []
     for cname, osc_arr, _, _, col, ls, lw, lab in curve_defs:
@@ -684,48 +734,58 @@ def build_figure(data: dict, out_dir: str):
     ax_h.set_xlabel('Background tonic drive $D$', labelpad=2.2)
     ax_h.set_ylabel('Unlit amplitude (rate SD, sp/s)', labelpad=2.2)
     ax_h.set_title('Near-threshold optogenetic gating', fontsize=6.2, pad=4.5)
-    ax_h.text(11.5, 15.0, 'Near\nthresh.', ha='center', va='top', fontsize=4.9, color='#9E2A2B')
-    ax_h.text(13.85, 0.2, '$D_{\\mathrm{th}}$', ha='left', va='bottom', fontsize=5.0, color='#555555')
+    ax_h.text(0.5 * (9.5 + d_th), 15.0, 'Near\nthresh.', ha='center', va='top', fontsize=4.9, fontweight='bold', color=COL_NEAR_TX)
+    ax_h.text(d_th + 0.35, 0.2, '$D_{\\mathrm{th}}$', ha='left', va='bottom', fontsize=5.0, color='#555555')
 
     fig.legend(handles=legend_handles, loc='lower center', bbox_to_anchor=(0.51, 0.300),
                ncol=3, frameon=False, fontsize=5.1, columnspacing=1.15,
                handlelength=2.2, handletextpad=0.45, labelspacing=0.28)
 
     # Panel i: Leading Jacobian Re(lambda_max) vs D (Hopf bifurcation boundary)
-    ax_i.axvspan(9.5, 13.5, color='#FDE8E8', alpha=0.75, lw=0, zorder=0)
+    ax_i.axvspan(9.5, d_th, color=COL_NEAR_BG, alpha=0.28, lw=0, zorder=0)
     ax_i.axhspan(1.0, 1.25, color='#EAECEF', alpha=0.65, lw=0, zorder=0)
     ax_i.axhline(1.0, color='#222222', ls='--', lw=0.8, zorder=2)
-    ax_i.axvline(13.5, color='#777777', ls=':', lw=0.75, zorder=1)
+    ax_i.axvline(d_th, color='#777777', ls=':', lw=0.75, zorder=1)
     for cname, _, lam_arr, _, col, ls, lw, _ in curve_defs:
         m = lam_arr.mean(-1)
         ax_i.plot(drives, m, color=col, ls=ls, lw=lw, zorder=3)
-    ax_i.set_xlim(0, 20.4); ax_i.set_ylim(0.18, 1.22)
+    ax_i.set_xlim(0, 20.4); ax_i.set_ylim(0.18, 1.24)
     ax_i.set_xticks([0, 5, 10, 15, 20]); ax_i.set_yticks([0.2, 0.4, 0.6, 0.8, 1.0, 1.2])
     ax_i.set_xlabel('Background tonic drive $D$', labelpad=2.2)
     ax_i.set_ylabel('Leading Jacobian Re $\\lambda_{\\max}$', labelpad=2.2)
     ax_i.set_title('Hopf stability boundary (Re $\\lambda_{\\max} = 1$)', fontsize=6.2, pad=4.5)
     ax_i.text(0.8, 1.04, 'Oscillatory (Re $\\lambda > 1$)', fontsize=4.8, color='#333333', va='bottom')
-    ax_i.text(19.7, 0.25, 'Stable rest (Re $\\lambda < 1$)', fontsize=4.8, color='#555555', va='bottom', ha='right')
+    ax_i.text(16.6, 0.24, 'Stable rest\n(Re $\\lambda < 1$)', fontsize=4.7, color='#555555', va='bottom', ha='center')
 
-    # Panel j: Evoked licking frequency (Hz) across gated drives D = 8..20
-    ax_j.axhspan(6.0, 8.0, color=COL_GRN, alpha=0.14, lw=0, zorder=0)
-    ax_j.axhline(6.0, color=COL_GRN, ls='--', lw=0.7, alpha=0.8, zorder=1)
-    ax_j.axhline(8.0, color=COL_GRN, ls='--', lw=0.7, alpha=0.8, zorder=1)
-    ax_j.axvline(13.5, color='#777777', ls=':', lw=0.75, zorder=1)
-    for cname, osc_arr, _, freq_arr, col, ls, lw, _ in curve_defs:
-        # Plot median frequency at drives where mean amplitude >= 2.0 sp/s
-        valid = osc_arr.mean(-1) >= 2.0
-        ds = drives[valid]
-        fs = np.array([np.median(freq_arr[idx][osc_arr[idx] >= 2.0]) for idx in np.where(valid)[0]])
-        ax_j.plot(ds, fs, color=col, ls=ls, lw=lw, marker='o', ms=2.1, zorder=3)
+    # Panel j: 500 random 10% E-cell shuffles on the same fixed network (var. I_max = 40)
+    rng_jit = np.random.default_rng(7)
+    shuf_groups = [
+        (data['shuf_d0_var40'],  COL_LASER, '$D = 0$\nvar. $I_{\\max}=40$'),
+        (data['shuf_d12_var40'], COL_VAR,   '$D = 12$\nvar. $I_{\\max}=40$'),
+    ]
+    ax_j.axhline(2.0, color='#999999', ls='--', lw=0.6, alpha=0.85, zorder=1)
+    d20_mean = float(data['ctrl_osc'][-1].mean())
+    ax_j.axhline(d20_mean, color=COL_STEP, ls='--', lw=0.85, alpha=0.90, zorder=1)
 
-    ax_j.set_xlim(7.5, 20.5); ax_j.set_ylim(5.0, 9.0)
-    ax_j.set_xticks([8, 10, 12, 14, 16, 18, 20]); ax_j.set_yticks([5, 6, 7, 8, 9])
-    ax_j.set_xlabel('Background tonic drive $D$', labelpad=2.2)
-    ax_j.set_ylabel('Evoked licking frequency (Hz)', labelpad=2.2)
-    ax_j.set_title('Gated rhythm stays locked in 6–8 Hz', fontsize=6.2, pad=4.5)
-    ax_j.text(8.0, 8.22, '6–8 Hz physiological band', fontsize=4.8, color=COL_GRN, fontweight='bold', va='bottom')
-    ax_j.text(13.8, 5.18, '$D_{\\mathrm{th}}$', fontsize=4.9, color='#555555', va='bottom')
+    for xi, (vals, col, _) in enumerate(shuf_groups):
+        jit = rng_jit.uniform(-0.22, 0.22, vals.size)
+        ax_j.scatter(xi + jit, vals, s=2.5, color=col, alpha=0.40, edgecolors='none', zorder=2)
+        q25, q50, q75 = np.percentile(vals, [25, 50, 75])
+        ax_j.plot([xi - 0.26, xi + 0.26], [q50, q50], color='#111111', lw=1.35, zorder=5)
+        ax_j.plot([xi, xi], [q25, q75], color='#111111', lw=1.80, alpha=0.85, zorder=4)
+        pct_hi = 100.0 * np.mean(vals >= 2.0)
+        lbl_pct = f'{pct_hi:.1f}%' if (0 < pct_hi < 1 or 99 < pct_hi < 100) else f'{pct_hi:.0f}%'
+        ax_j.text(xi, 15.1, lbl_pct, ha='center', va='bottom', fontsize=5.1, fontweight='bold', color=col)
+
+    ax_j.set_xlim(-0.58, 1.58)
+    ax_j.set_ylim(-0.4, 16.8)
+    ax_j.set_xticks(range(len(shuf_groups)))
+    ax_j.set_xticklabels([g[2] for g in shuf_groups], fontsize=5.2)
+    ax_j.set_yticks([0, 2, 5, 10, 15])
+    ax_j.set_ylabel('Unlit amplitude (rate SD, sp/s)', labelpad=2.0)
+    ax_j.set_title(f'500 random {n_stim}-cell shuffles (% $\\geq$ 2 sp/s)', fontsize=5.8, pad=4.5)
+    ax_j.text(-0.50, d20_mean + 0.28, '$D = 20$ mean ref.', ha='left', va='bottom',
+              fontsize=4.75, fontweight='bold', color=COL_STEP)
 
     # Panel letters a-j
     add_panel_label_xy(fig, 0.014, 0.964, 'a')
@@ -756,16 +816,16 @@ def refresh_examples_and_curves(cache_path: str, examples_only: bool = False) ->
     net = LickingNetwork(LickingNetworkConfig(seed=1), W=data['W'])
     neuron = licking_neuron_config()
     proto = ProtocolConfig(T=4000, stim_on=1000, stim_off=3000, analysis_delay=500, post_delay=200)
-    n_stim = 15
+    n_stim = int(round(0.10 * net.N_exc))
 
-    # Re-run median representative example (draw 7) with 2 s laser (1-3 s)
+    # Re-run representative example (draw 7, I_max = 40) with 2 s laser (1-3 s)
     op_ex, phi_ex = draw_variable_light(net.N_exc, n_stim, 7)
-    chr2_main = ChR2Config(i_max=80.0, desensitize=True)
+    chr2_main = ChR2Config(i_max=40.0, desensitize=True)
     ex_cols = [
         dict(base=0.0,  op=None,  phi=None),
-        dict(base=0.0,  op=op_ex, phi=phi_ex, i_max=80.0),
+        dict(base=0.0,  op=op_ex, phi=phi_ex, i_max=40.0),
         dict(base=12.0, op=None,  phi=None),
-        dict(base=12.0, op=op_ex, phi=phi_ex, i_max=80.0),
+        dict(base=12.0, op=op_ex, phi=phi_ex, i_max=40.0),
         dict(base=20.0, op=None,  phi=None),
     ]
     out_ex = simulate_batch(

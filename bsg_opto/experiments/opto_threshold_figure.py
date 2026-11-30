@@ -537,40 +537,29 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     COL_N1 = '#2B6CB0'       # nerve 1 (flexor)
     COL_N2 = '#2F855A'       # nerve 2 (extensor)
 
-    # Full two-column journal page: 183 mm x 242 mm (7.20 in x 9.52 in)
-    fig = plt.figure(figsize=(7.20, 9.52))
+    # Compact 2-row publication figure (panels a-d on Row 1, e-g on Row 2)
+    fig = plt.figure(figsize=(7.20, 4.85))
 
     # =========================================================================
-    # Precise manual grid across 4 cleanly spaced rows
+    # Precise manual grid across 2 cleanly spaced rows (4 + 3 panels)
     # =========================================================================
-    # Row 1 (y in [0.752, 0.962]): schematic + ChR2 waveforms (a) and rasters + nerves (b, c, d)
-    ax_schem = fig.add_axes([0.032, 0.864, 0.228, 0.098])
-    ax_chr2  = fig.add_axes([0.072, 0.754, 0.178, 0.092])
+    # Row 1 (y in [0.550, 0.942]): schematic + ChR2 waveforms (a) and rasters + nerves (b, c, d)
+    ax_schem = fig.add_axes([0.026, 0.758, 0.228, 0.184])
+    ax_chr2  = fig.add_axes([0.072, 0.550, 0.176, 0.174])
 
     r1_x = [0.320, 0.525, 0.728]
     r1_w = 0.175
     ax_rasters, ax_nerves = [], []
     for x0 in r1_x:
-        ax_rasters.append(fig.add_axes([x0, 0.818, r1_w, 0.136]))
-        ax_nerves.append(fig.add_axes([x0, 0.754, r1_w, 0.055]))
-    ax_rcbar = fig.add_axes([0.916, 0.818, 0.011, 0.136])
+        ax_rasters.append(fig.add_axes([x0, 0.672, r1_w, 0.258]))
+        ax_nerves.append(fig.add_axes([x0, 0.550, r1_w, 0.106]))
+    ax_rcbar = fig.add_axes([0.916, 0.672, 0.011, 0.258])
 
-    # Row 2 (y in [0.536, 0.692]): 2 heatmaps (e, f) + shared colorbar + 500-shuffle distributions (g)
-    ax_e = fig.add_axes([0.084, 0.536, 0.228, 0.154])
-    ax_f = fig.add_axes([0.356, 0.536, 0.236, 0.154])
-    ax_hcbar = fig.add_axes([0.602, 0.536, 0.011, 0.154])
-    ax_j = fig.add_axes([0.718, 0.536, 0.246, 0.154])
-
-    # Row 3 (y in [0.278, 0.432]): drive curves (h), Hopf boundary (i), Jacobian spectrum (j)
-    # Shared 1x2 legend floats cleanly in the open band y in [0.452, 0.478]
-    ax_g = fig.add_axes([0.076, 0.278, 0.246, 0.154])
-    ax_h = fig.add_axes([0.402, 0.278, 0.246, 0.154])
-    ax_i = fig.add_axes([0.728, 0.278, 0.222, 0.154])
-
-    # Row 4 (y in [0.050, 0.202]): spacious linear-response scatter (k) + predictor bar chart (l)
-    ax_k = fig.add_axes([0.086, 0.050, 0.342, 0.152])
-    ax_kcbar = fig.add_axes([0.438, 0.050, 0.011, 0.152])
-    ax_l = fig.add_axes([0.662, 0.050, 0.296, 0.152])
+    # Row 2 (y in [0.100, 0.404]): phase diagram (e), drive curve (f), 500 shuffles (g)
+    ax_f = fig.add_axes([0.072, 0.100, 0.244, 0.304])
+    ax_hcbar = fig.add_axes([0.325, 0.100, 0.011, 0.304])
+    ax_g = fig.add_axes([0.456, 0.100, 0.224, 0.304])
+    ax_j = fig.add_axes([0.760, 0.100, 0.204, 0.304])
 
     # =========================================================================
     # Panel a: Network schematic & normalized ChR2 photocurrent kinetics
@@ -611,7 +600,7 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     inv_order[order] = np.arange(net.N)
     op_rows = inv_order[op_ex]
 
-    ex_indices = [1, 3, 5]
+    ex_indices = [6, 4, 5]  # D=0 I_max=40, D=12 I_max=40, D=20 no laser
     titles = [
         'Rest ($D = 0$) + 10% E laser',
         'Near threshold ($D = 12$) + laser',
@@ -703,31 +692,10 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     cb_r.outline.set_linewidth(0.5)
 
     # =========================================================================
-    # Row 2: Panels e, f, g (Shared perceptual color scale)
+    # Row 2: Panels e, f (Phase diagram + 500-shuffle distributions)
     # =========================================================================
     h_norm = mcolors.PowerNorm(gamma=0.55, vmin=0.12, vmax=9.2)
     h_cmap = 'magma'
-
-    e_mean = data['e_osc'].mean(-1)
-    e_lam_max_all = data['e_lam'].mean(-1).max()
-    im_e = ax_e.imshow(e_mean, origin='lower', aspect='auto', cmap=h_cmap, norm=h_norm, interpolation='nearest')
-    amps_e = data['amps_e']
-    des_tick_labels = ['0.1', '0.3', '0.5', '0.7', '1.0 (step)', 'var. $\\varphi$']
-    ax_e.set_xticks(range(amps_e.size))
-    ax_e.set_xticklabels([f'{int(a)}' for a in amps_e], fontsize=5.1)
-    ax_e.set_yticks(range(len(des_tick_labels)))
-    ax_e.set_yticklabels(des_tick_labels, fontsize=5.0)
-    ax_e.set_xlabel('Peak photocurrent $I_{\\max}$', labelpad=2.2)
-    ax_e.set_ylabel('Desensitization ($I_{\\mathrm{ss}}/I_{\\mathrm{peak}}$)', labelpad=2.0)
-    ax_e.set_title('Rest ($D = 0$): no rhythm across all regimes', fontsize=5.8, pad=5.0)
-    ax_e.spines['top'].set_visible(True); ax_e.spines['right'].set_visible(True)
-    ax_e.spines['top'].set_linewidth(0.55); ax_e.spines['right'].set_linewidth(0.55)
-    for r in range(e_mean.shape[0]):
-        for c in range(e_mean.shape[1]):
-            ax_e.text(c, r, f'{e_mean[r, c]:.2f}', ha='center', va='center',
-                      fontsize=4.25, color='#F2E9FA')
-    ax_e.text(0.50, -0.235, f'All regimes: SD $\\leq$ {e_mean.max():.2f} sp/s, max Re $\\lambda$ = {e_lam_max_all:.2f} < 1',
-              transform=ax_e.transAxes, ha='center', va='top', fontsize=4.45, color='#444444', style='italic')
 
     drives = data['drives']
     amps_fg = data['amps_fg']
@@ -735,7 +703,7 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     mat_f = np.hstack([ctrl_col, data['grid_var']])
     x_labs_fg = ['Off'] + [f'{int(a)}' for a in amps_fg]
 
-    ax_f.imshow(mat_f, origin='lower', aspect='auto', cmap=h_cmap, norm=h_norm, interpolation='nearest')
+    im_f = ax_f.imshow(mat_f, origin='lower', aspect='auto', cmap=h_cmap, norm=h_norm, interpolation='nearest')
     ax_f.axvline(0.5, color='white', lw=1.1, alpha=0.95)
     ax_f.axhline(13.5, color='#80DEEA', ls=':', lw=1.0, alpha=0.95)
     X_c, Y_c = np.meshgrid(np.arange(1, mat_f.shape[1]), drives)
@@ -746,27 +714,27 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     ax_f.set_yticks([0, 4, 8, 12, 16, 20])
     ax_f.set_xlabel('Peak photocurrent $I_{\\max}$', labelpad=2.2)
     ax_f.set_ylabel('Background tonic drive $D$', labelpad=2.0)
-    ax_f.set_title('Desensitizing ChR2 (var. light $\\varphi$)', fontsize=5.9, pad=5.0)
+    ax_f.set_title('Desensitizing ChR2 (var. light $\\varphi$)', fontsize=6.0, pad=4.8)
     ax_f.spines['top'].set_visible(True); ax_f.spines['right'].set_visible(True)
     ax_f.spines['top'].set_linewidth(0.55); ax_f.spines['right'].set_linewidth(0.55)
     ax_f.text(7.35, 14.0, '$D_{\\mathrm{th}}$', color='#80DEEA', fontsize=5.3,
               ha='right', va='bottom', fontweight='bold')
-    ax_f.text(4.1, 9.5, 'SD = 2 sp/s', color='white', fontsize=4.65, ha='center', va='center')
+    ax_f.text(4.1, 9.5, 'SD = 2 sp/s', color='white', fontsize=4.7, ha='center', va='center')
 
-    cb_h = fig.colorbar(im_e, cax=ax_hcbar)
-    cb_h.set_label('Unlit amplitude (sp/s)', fontsize=5.7, labelpad=2.2)
+    cb_h = fig.colorbar(im_f, cax=ax_hcbar)
+    cb_h.set_label('Unlit amplitude (sp/s)', fontsize=5.6, labelpad=2.2)
     cb_h.set_ticks([0.2, 1, 2, 4, 6, 8.7])
     cb_h.set_ticklabels(['0.2', '1', '2', '4', '6', '8.7'])
-    cb_h.ax.tick_params(labelsize=5.1, length=1.8, width=0.5)
+    cb_h.ax.tick_params(labelsize=5.0, length=1.8, width=0.5)
     cb_h.outline.set_linewidth(0.5)
     cb_h.ax.axhline(2.0, color='white', ls='--', lw=0.9)
 
     # =========================================================================
-    # Row 3: Panels h, i, j (Drive curves, Hopf boundary, Complex spectrum)
+    # Row 2 (middle & right): Panels f, g (Drive curve + Jacobian spectrum, I_max = 40)
     # =========================================================================
     curve_defs = [
-        ('ctrl',        data['ctrl_osc'],       data['ctrl_lam'],       COL_CTRL, '-', 1.45, 'No laser (tonic $D$ only)'),
-        ('var_des_40',  data['osc_var_des_40'], data['lam_var_des_40'], COL_VAR,  '-', 1.40, 'Var. light + desens. ($I_{\\max}=40$)'),
+        ('ctrl',        data['ctrl_osc'],       data['ctrl_lam'],       COL_CTRL, '-', 1.45, 'No laser (tonic $D$)'),
+        ('var_des_40',  data['osc_var_des_40'], data['lam_var_des_40'], COL_VAR,  '-', 1.40, 'Var. $\\varphi$ ($I_{\\max}=40$)'),
     ]
 
     COL_NEAR_BG = '#F6D365'  # soft warm amber — cleanly distinct from crimson laser curve & grey shades
@@ -774,88 +742,31 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
     ax_g.axvspan(10.0, 13.5, color=COL_NEAR_BG, alpha=0.28, lw=0, zorder=0)
     ax_g.axvline(13.5, color='#777777', ls=':', lw=0.75, zorder=1)
     ax_g.axhline(2.0, color='#999999', ls='--', lw=0.6, alpha=0.8, zorder=1)
-    legend_handles = []
     for cname, osc_arr, _, col, ls, lw, lab in curve_defs:
         m, sd = osc_arr.mean(-1), osc_arr.std(-1)
-        line, = ax_g.plot(drives, m, color=col, ls=ls, lw=lw, label=lab, zorder=3)
+        ax_g.plot(drives, m, color=col, ls=ls, lw=lw, label=lab, zorder=3)
         ax_g.fill_between(drives, np.maximum(0.0, m - sd), m + sd, color=col, alpha=0.16, lw=0, zorder=2)
-        legend_handles.append(line)
 
     ax_g.set_xlim(0, 20.4); ax_g.set_ylim(-0.2, 9.8)
     ax_g.set_xticks([0, 5, 10, 15, 20]); ax_g.set_yticks([0, 2, 4, 6, 8])
     ax_g.set_xlabel('Background tonic drive $D$', labelpad=2.2)
-    ax_g.set_ylabel('Unlit amplitude (rate SD, sp/s)', labelpad=2.2)
-    ax_g.set_title('Near-threshold gating of rhythmicity', fontsize=6.3, pad=4.5)
-    ax_g.text(11.75, 9.25, 'Near\nthresh.', ha='center', va='top', fontsize=5.1, fontweight='bold', color=COL_NEAR_TX)
-    ax_g.text(13.85, -0.05, '$D_{\\mathrm{th}}$', ha='left', va='bottom', fontsize=5.1, color='#555555')
-    ax_g.annotate('$D=20$\nref.', xy=(19.95, 8.69), xytext=(16.1, 8.70),
-                  ha='center', va='center', fontsize=5.2, color=COL_CTRL,
-                  arrowprops=dict(arrowstyle='->', lw=0.65, color=COL_CTRL, shrinkB=2.5))
-
-    fig.legend(handles=legend_handles, loc='lower center', bbox_to_anchor=(0.365, 0.454),
-               ncol=2, frameon=False, fontsize=5.5, columnspacing=1.55,
-               handlelength=1.8, handletextpad=0.45, labelspacing=0.22)
-
-    ax_h.axvspan(10.0, 13.5, color=COL_NEAR_BG, alpha=0.28, lw=0, zorder=0)
-    ax_h.axhspan(1.0, 1.18, color='#EAECEF', alpha=0.65, lw=0, zorder=0)
-    ax_h.axhline(1.0, color='#222222', ls='--', lw=0.8, zorder=2)
-    ax_h.axvline(13.5, color='#777777', ls=':', lw=0.75, zorder=1)
-    for cname, _, lam_arr, col, ls, lw, lab in curve_defs:
-        m, sd = lam_arr.mean(-1), lam_arr.std(-1)
-        ax_h.plot(drives, m, color=col, ls=ls, lw=lw, zorder=3)
-        ax_h.fill_between(drives, m - sd, m + sd, color=col, alpha=0.16, lw=0, zorder=2)
-
-    ax_h.set_xlim(0, 20.4); ax_h.set_ylim(0.32, 1.16)
-    ax_h.set_xticks([0, 5, 10, 15, 20]); ax_h.set_yticks([0.4, 0.6, 0.8, 1.0])
-    ax_h.set_xlabel('Background tonic drive $D$', labelpad=2.2)
-    ax_h.set_ylabel('Leading Re $\\lambda_{\\max}$', labelpad=2.2)
-    ax_h.set_title('Hopf stability boundary (Re $\\lambda = 1$)', fontsize=6.3, pad=4.5)
-    ax_h.text(0.45, 1.022, 'Rhythmic (Re $\\lambda > 1$)', fontsize=5.0, color='#222222', va='bottom')
-    ax_h.text(0.45, 0.974, 'Non-rhythmic (Re $\\lambda < 1$)', fontsize=5.0, color='#666666', va='top')
-    ax_h.text(13.85, 0.355, '$D_{\\mathrm{th}}$', ha='left', va='bottom', fontsize=5.1, color='#555555')
-
-    ex_eigs = data['ex_eigs']
-    ax_i.axvspan(1.0, 1.45, color='#EAECEF', alpha=0.65, lw=0, zorder=0)
-    ax_i.axhline(0, color='#CCCCCC', lw=0.5, zorder=1)
-    ax_i.axvline(0, color='#CCCCCC', lw=0.5, zorder=1)
-    ax_i.axvline(1.0, color='#222222', ls='--', lw=0.8, zorder=2)
-    spec_defs = [
-        (0, '#B0B5BD', 2.8, 0.32, 'o', '$D=0$ rest'),
-        (1, COL_LASER, 4.0, 0.38, 'o', '$D=0$ + laser'),
-        (3, COL_VAR,   4.8, 0.44, 'o', '$D=12$ + laser'),
-        (5, COL_CTRL,  3.6, 0.35, 'o', '$D=20$ ref.'),
-    ]
-    for k_idx, col, sz, alp, mk, lab in spec_defs:
-        ev = ex_eigs[k_idx]
-        ax_i.scatter(ev.real, ev.imag, s=sz, c=col, alpha=alp, marker=mk, edgecolors='none',
-                     label=lab, zorder=3 + (k_idx == 3))
-        if k_idx in (1, 3, 5):
-            lead_v = ev[int(ev.real.argmax())]
-            ax_i.scatter([lead_v.real, lead_v.real], [lead_v.imag, -lead_v.imag],
-                         s=16, facecolors='none', edgecolors=col, linewidths=0.95, zorder=6)
-
-    ax_i.set_xlim(-1.25, 1.32); ax_i.set_ylim(-1.25, 1.25)
-    ax_i.set_xticks([-1, 0, 1]); ax_i.set_yticks([-1, 0, 1])
-    ax_i.set_aspect('equal', adjustable='box')
-    ax_i.set_xlabel('Re $\\lambda$', labelpad=2.2)
-    ax_i.set_ylabel('Im $\\lambda$', labelpad=2.2)
-    ax_i.set_title("Jacobian spectrum $f$\u2032($V$)$\\,W$", fontsize=6.3, pad=4.5)
-    ax_i.text(0.95, 1.15, 'Re $\\lambda = 1$', ha='right', va='top', fontsize=4.9, color='#222222')
-    leg_i = ax_i.legend(loc='lower left', frameon=True, facecolor='white', framealpha=0.88, edgecolor='none',
-                        fontsize=4.9, markerscale=1.35, handletextpad=0.22, labelspacing=0.20, borderpad=0.18)
-    for lh in leg_i.legend_handles:
-        lh.set_alpha(0.85)
+    ax_g.set_ylabel('Unlit amplitude (rate SD, sp/s)', labelpad=2.0)
+    ax_g.set_title('Near-threshold gating of rhythmicity', fontsize=6.0, pad=4.8)
+    ax_g.text(11.75, 9.30, 'Near\nthresh.', ha='center', va='top', fontsize=4.8, fontweight='bold', color=COL_NEAR_TX)
+    ax_g.text(13.85, -0.05, '$D_{\\mathrm{th}}$', ha='left', va='bottom', fontsize=5.0, color='#555555')
+    ax_g.annotate('$D=20$\nref.', xy=(19.95, 8.69), xytext=(16.1, 8.80),
+                  ha='center', va='center', fontsize=4.8, color=COL_CTRL,
+                  arrowprops=dict(arrowstyle='->', lw=0.60, color=COL_CTRL, shrinkB=2.5))
+    ax_g.legend(loc='upper left', frameon=False, fontsize=4.6,
+                handlelength=1.25, handletextpad=0.35, labelspacing=0.25, borderpad=0.20)
 
     # =========================================================================
-    # Row 4: Panels j, k, l — 500-Shuffle Variability & Mechanistic Explanation
+    # Panel g (Row 2 right): Distribution across 500 random shuffles (var. I_max = 40)
     # =========================================================================
-    # ---- Panel j: Distribution across 500 random shuffles of the 10 E cells
     rng_jit = np.random.default_rng(7)
     shuf_groups = [
-        (shuf['osc_d0_var40'],  COL_LASER, '$D=0$\nvar. 40'),
-        (shuf['osc_d0_uni80'],  '#5C85B8', '$D=0$\nuni. 80'),
-        (shuf['osc_d12_var40'], COL_VAR,   '$D=12$\nvar. 40'),
-        (shuf['osc_d12_uni40'], COL_UNI_D, '$D=12$\nuni. 40'),
+        (shuf['osc_d0_var40'],  COL_LASER, '$D = 0$\nvar. $I_{\\max}=40$'),
+        (shuf['osc_d12_var40'], COL_VAR,   '$D = 12$\nvar. $I_{\\max}=40$'),
     ]
     ax_j.axhline(2.0, color='#999999', ls='--', lw=0.6, alpha=0.85, zorder=1)
     d20_mean = float(data['ctrl_osc'][-1].mean())
@@ -863,108 +774,35 @@ def build_figure(data: dict, shuf: dict, out_dir: str):
 
     for xi, (vals, col, _) in enumerate(shuf_groups):
         jit = rng_jit.uniform(-0.22, 0.22, vals.size)
-        ax_j.scatter(xi + jit, vals, s=2.4, color=col, alpha=0.38, edgecolors='none', zorder=2)
+        ax_j.scatter(xi + jit, vals, s=2.5, color=col, alpha=0.40, edgecolors='none', zorder=2)
         q25, q50, q75 = np.percentile(vals, [25, 50, 75])
-        ax_j.plot([xi - 0.26, xi + 0.26], [q50, q50], color='#111111', lw=1.3, zorder=5)
-        ax_j.plot([xi, xi], [q25, q75], color='#111111', lw=1.8, alpha=0.85, zorder=4)
+        ax_j.plot([xi - 0.26, xi + 0.26], [q50, q50], color='#111111', lw=1.35, zorder=5)
+        ax_j.plot([xi, xi], [q25, q75], color='#111111', lw=1.80, alpha=0.85, zorder=4)
         pct_hi = 100.0 * np.mean(vals >= 2.0)
         lbl_pct = f'{pct_hi:.1f}%' if (0 < pct_hi < 1) else f'{pct_hi:.0f}%'
-        ax_j.text(xi, 9.85, lbl_pct, ha='center', va='bottom', fontsize=5.0, fontweight='bold', color=col)
+        ax_j.text(xi, 9.85, lbl_pct, ha='center', va='bottom', fontsize=5.1, fontweight='bold', color=col)
 
-    ax_j.set_xlim(-0.55, 3.55)
+    ax_j.set_xlim(-0.58, 1.58)
     ax_j.set_ylim(-0.3, 11.1)
     ax_j.set_xticks(range(len(shuf_groups)))
-    ax_j.set_xticklabels([g[2] for g in shuf_groups], fontsize=5.3)
+    ax_j.set_xticklabels([g[2] for g in shuf_groups], fontsize=5.2)
     ax_j.set_yticks([0, 2, 4, 6, 8, 10])
-    ax_j.set_ylabel('Unlit amplitude (rate SD, sp/s)', labelpad=2.2)
-    ax_j.set_title('500 random 10-cell shuffles (% $\\geq$ 2 sp/s)', fontsize=6.0, pad=4.5)
-    ax_j.text(-0.46, d20_mean + 0.16, '$D = 20$ mean ref.', ha='left', va='bottom',
-              fontsize=4.85, fontweight='bold', color=COL_STEP)
-
-    # ---- Panel k: Analytical zero-simulation linear-response prediction explains the 500 shuffles!
-    x_pred = shuf['var_pred_lam']
-    y_osc = shuf['osc_d12_var40']
-    c_dV = shuf['var_pred_dV']
-    rho_l, _ = spearmanr(x_pred, y_osc)
-    r_l, _ = pearsonr(x_pred, y_osc)
-
-    vmax_dv = float(np.percentile(np.abs(c_dV), 98))
-    norm_dv = mcolors.TwoSlopeNorm(vmin=-vmax_dv, vcenter=0.0, vmax=vmax_dv)
-    ax_k.axvline(1.0, color='#222222', ls='--', lw=0.75, zorder=1)
-    ax_k.axhline(2.0, color='#999999', ls='--', lw=0.6, alpha=0.85, zorder=1)
-    sc = ax_k.scatter(x_pred, y_osc, c=c_dV, cmap='coolwarm', norm=norm_dv,
-                      s=6.0, alpha=0.82, edgecolors='#222222', linewidths=0.18, zorder=3)
-
-    # Mark causal top-10 and bottom-10 g_eff subsets (uniform I=40) cleanly with diamonds
-    ax_k.scatter([shuf['causal_pred_lam'][0]], [shuf['causal_osc'][2]], marker='D', s=22,
-                 fc='#B8252A', ec='black', lw=0.6, zorder=6, label='Top-10 $g_{\\mathrm{eff}}$')
-    ax_k.scatter([shuf['causal_pred_lam'][1]], [shuf['causal_osc'][3]], marker='D', s=22,
-                 fc='#2166AC', ec='black', lw=0.6, zorder=6, label='Bot-10 $g_{\\mathrm{eff}}$')
-
-    x_lo = min(0.74, float(shuf['causal_pred_lam'][1]) - 0.03)
-    ax_k.set_xlim(x_lo, 1.13)
-    ax_k.set_ylim(-0.2, 9.0)
-    ax_k.set_xticks([0.8, 0.9, 1.0, 1.1])
-    ax_k.set_yticks([0, 2, 4, 6, 8])
-    ax_k.set_xlabel('Predicted Re $\\lambda_{\\max}^{\\mathrm{pred}}$ (from $W$ alone)', labelpad=2.2)
-    ax_k.set_ylabel('Simulated amplitude (rate SD, sp/s)', labelpad=2.2)
-    ax_k.set_title('Linear-response prediction ($D = 12$, $n = 500$)', fontsize=6.1, pad=4.5)
-    ax_k.text(0.04, 0.94, f'Spearman $\\rho = {rho_l:.2f}$\nPearson $r = {r_l:.2f}$',
-              transform=ax_k.transAxes, ha='left', va='top', fontsize=5.0, fontweight='bold',
-              color='#1A1A1A', bbox=dict(boxstyle='round,pad=0.20', fc='white', alpha=0.85, ec='none'))
-    ax_k.legend(loc='upper left', bbox_to_anchor=(0.01, 0.69), frameon=False,
-                fontsize=4.7, handletextpad=0.22, labelspacing=0.20)
-
-    cb_k = fig.colorbar(sc, cax=ax_kcbar)
-    cb_k.set_label('Net $\\langle\\Delta V\\rangle$', fontsize=5.5, labelpad=2.0)
-    cb_k.ax.tick_params(labelsize=5.0, length=1.8, width=0.5)
-    cb_k.outline.set_linewidth(0.5)
-
-    # ---- Panel l: Ranked predictor comparison (why multi-synaptic amplification matters)
-    pred_items = [
-        ('Linear-resp. Re $\\lambda^{\\mathrm{pred}}$', shuf['var_pred_lam'], COL_VAR),
-        ('Multi-syn. net $\\langle\\Delta V\\rangle$',   shuf['var_pred_dV'],  '#E07A5F'),
-        ('1-hop E$-$I degree',                          shuf['var_pred_1hop'], '#7C8798'),
-        ('Total current $\\Sigma I_{\\mathrm{ss}}$',    shuf['var_pred_totI'], '#AEB6C2'),
-        ('Eigenmode $|v_i|$',                           shuf['var_pred_vmag'], '#AEB6C2'),
-        ('Phase coherence $R$',                         shuf['var_pred_phaseR'], '#AEB6C2'),
-    ]
-    labels_l = [it[0] for it in pred_items][::-1]
-    r2_vals = [pearsonr(it[1], y_osc)[0] ** 2 for it in pred_items][::-1]
-    rho_vals = [abs(spearmanr(it[1], y_osc)[0]) for it in pred_items][::-1]
-    cols_l = [it[2] for it in pred_items][::-1]
-
-    y_pos = np.arange(len(labels_l))
-    ax_l.barh(y_pos, r2_vals, height=0.62, color=cols_l, edgecolor='#222222', linewidth=0.35, zorder=3)
-    for yi, (r2v, rhov) in enumerate(zip(r2_vals, rho_vals)):
-        ax_l.text(r2v + 0.02, yi, f'{r2v:.2f} ($\\rho$={rhov:.2f})',
-                  va='center', ha='left', fontsize=4.65, color='#222222')
-
-    ax_l.set_yticks(y_pos)
-    ax_l.set_yticklabels(labels_l, fontsize=5.1)
-    ax_l.set_xlim(0, 1.04)
-    ax_l.set_xticks([0, 0.3, 0.6])
-    ax_l.set_xlabel('Variance explained ($R^2$)', labelpad=2.2)
-    ax_l.set_title('What drives subset variability?', fontsize=6.1, pad=4.5)
+    ax_j.set_ylabel('Unlit amplitude (rate SD, sp/s)', labelpad=2.0)
+    ax_j.set_title('500 random 10-cell shuffles (% $\\geq$ 2 sp/s)', fontsize=5.75, pad=4.8)
+    ax_j.text(-0.50, d20_mean + 0.18, '$D = 20$ mean ref.', ha='left', va='bottom',
+              fontsize=4.75, fontweight='bold', color=COL_STEP)
 
     # =========================================================================
-    # Bold lowercase panel letters a–l, aligned cleanly across all 4 rows
+    # Bold lowercase panel letters a–g, aligned cleanly across both rows
     # =========================================================================
-    add_panel_label_xy(fig, 0.015, 0.968, 'a')
-    add_panel_label_xy(fig, 0.278, 0.968, 'b')
-    add_panel_label_xy(fig, 0.506, 0.968, 'c')
-    add_panel_label_xy(fig, 0.712, 0.968, 'd')
+    add_panel_label_xy(fig, 0.014, 0.962, 'a')
+    add_panel_label_xy(fig, 0.276, 0.962, 'b')
+    add_panel_label_xy(fig, 0.505, 0.962, 'c')
+    add_panel_label_xy(fig, 0.710, 0.962, 'd')
 
-    add_panel_label_xy(fig, 0.015, 0.702, 'e')
-    add_panel_label_xy(fig, 0.314, 0.702, 'f')
-    add_panel_label_xy(fig, 0.662, 0.702, 'g')
-
-    add_panel_label_xy(fig, 0.015, 0.440, 'h')
-    add_panel_label_xy(fig, 0.354, 0.440, 'i')
-    add_panel_label_xy(fig, 0.684, 0.440, 'j')
-
-    add_panel_label_xy(fig, 0.015, 0.212, 'k')
-    add_panel_label_xy(fig, 0.505, 0.212, 'l')
+    add_panel_label_xy(fig, 0.014, 0.432, 'e')
+    add_panel_label_xy(fig, 0.402, 0.432, 'f')
+    add_panel_label_xy(fig, 0.702, 0.432, 'g')
 
     os.makedirs(out_dir, exist_ok=True)
     pdf_path = os.path.join(out_dir, 'Figure1_opto_threshold.pdf')
