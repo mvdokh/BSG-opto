@@ -1,0 +1,10 @@
+=== Rotational BSG Model Summary (tau_V = 20 ms) ===
+Parameters: N=400 (200E/200I), C=0.15, g=1.0, W_bulk=0.65, rot_alpha=0.5, rot_psi=40.0 deg, tau_V=20 ms, dt=1 ms
+Seed 1 leading eigval: 0.991 +/- 0.852i
+200-model ensemble at D = 20:
+  Rhythmic (>=2 sp/s): 200/200 (100.0%)
+  Inside 6-8 Hz      : 200/200 (100.0%)
+  Median rate SD     : 13.05 sp/s (IQR 12.41-13.81)
+  Median freq        : 6.50 Hz (5th-95th: 6.25-7.00 Hz, mean 6.60+/-0.27 Hz)
+  Median spec conc   : 0.969
+  Median onset D_th  : 14.0 (IQR 13.0-14.0)

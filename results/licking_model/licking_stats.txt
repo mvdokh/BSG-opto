@@ -1,4 +1,4 @@
-=== 6-8 Hz Licking BSG Model Summary ===
+=== Rotational BSG Model Summary (tau_V = 18 ms) ===
 Parameters: N=400 (200E/200I), C=0.15, g=1.0, W_bulk=0.65, rot_alpha=0.5, rot_psi=40.0 deg, tau_V=18 ms, dt=1 ms
 Seed 1 leading eigval: 0.991 +/- 0.852i
 200-model ensemble at D = 20:
