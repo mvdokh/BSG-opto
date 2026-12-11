@@ -1,0 +1,35 @@
+=== Original BSG 1,000-Model Benchmark Summary (N=200, C=0.1, g=1, W_radius=1, tau_V=17 ms, D=1..20) ===
+Total models: 1000 | Complex leading lambda_1: 548 (54.8%) | Purely real leading lambda_1: 452 (45.2%)
+At D = 20:
+  All models      : median rate SD = 6.66 sp/s (mean 5.99+/-3.98 sp/s), >=2 sp/s: 673/1000 (67.3%), >=5 sp/s: 553/1000 (55.3%)
+  Complex lam_1   : median rate SD = 9.31 sp/s, >=2 sp/s: 484/548 (88.3%)
+  Real lam_1      : median rate SD = 1.78 sp/s, >=2 sp/s: 189/452 (41.8%), median spatial rate SD = 11.52 sp/s
+  Onset drive D_th (first D >= 2 sp/s, n=899): median = 13.0, range = 11-20
+  Oscillation frequency at D = 20 (rhythmic models, n=673): median = 1.50 Hz, mean = 1.62+/-1.00 Hz, max = 5.67 Hz, in 6-8 Hz: 0/673 (0.0%); Spearman vs Hopf pred rho = 0.553
+
+Archetypes (D = 20):
+  Classic          (seed    1): lam1=0.978+/-0.205i, rate_SD=8.57 sp/s, peak_f=1.67 Hz
+  Faster complex   (seed   93): lam1=0.873+/-0.182i, rate_SD=6.45 sp/s, peak_f=5.00 Hz
+  Static real-mode (seed  508): lam1=1.109+/-0.000i, rate_SD=0.81 sp/s, peak_f=1.83 Hz
+
+Drive D: median rate SD (sp/s) | % >= 2 sp/s | % >= 5 sp/s | med osc freq (Hz, rhythmic)
+  D= 1:   0.30 |   0.0% |   0.0% |  -- 
+  D= 2:   0.33 |   0.0% |   0.0% |  -- 
+  D= 3:   0.37 |   0.0% |   0.0% |  -- 
+  D= 4:   0.41 |   0.0% |   0.0% |  -- 
+  D= 5:   0.46 |   0.0% |   0.0% |  -- 
+  D= 6:   0.51 |   0.0% |   0.0% |  -- 
+  D= 7:   0.57 |   0.0% |   0.0% |  -- 
+  D= 8:   0.64 |   0.0% |   0.0% |  -- 
+  D= 9:   0.73 |   0.0% |   0.0% |  -- 
+  D=10:   0.85 |   0.0% |   0.0% |  -- 
+  D=11:   1.01 |   1.8% |   0.3% | 0.17
+  D=12:   1.30 |  11.7% |   1.9% | 0.17
+  D=13:   1.88 |  43.2% |   4.2% | 0.83
+  D=14:   2.79 |  69.3% |  14.9% | 1.17
+  D=15:   3.57 |  66.9% |  30.6% | 1.33
+  D=16:   4.29 |  66.4% |  44.3% | 1.33
+  D=17:   4.62 |  64.8% |  48.2% | 1.33
+  D=18:   5.63 |  66.7% |  51.7% | 1.50
+  D=19:   5.71 |  66.6% |  52.0% | 1.50
+  D=20:   6.66 |  67.3% |  55.3% | 1.50

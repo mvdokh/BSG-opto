@@ -64,6 +64,7 @@ DEFAULT_OUT = os.path.join(RESULTS_DIR, 'bsg_benchmark_1000')
 def add_args(parser):
     parser.add_argument('--n-models', type=int, default=1000, help='Number of random BSG models (default: 1000)')
     parser.add_argument('--workers', type=int, default=8, help='Parallel worker processes (default: 8)')
+    parser.add_argument('--tau-v', type=float, default=50.0, help='Membrane time constant tau_V in ms (default: 50.0)')
     parser.add_argument('--out-dir', type=str, default=DEFAULT_OUT, help='Output directory')
     parser.add_argument('--plot-only', action='store_true', help='Re-render figure from cached data')
     parser.add_argument('--recompute', action='store_true', help='Force recomputation')
@@ -74,7 +75,7 @@ def add_args(parser):
 # =============================================================================
 def _simulate_chunk(args):
     """Simulate a chunk of connectivity seeds across all D = 1..20 simultaneously."""
-    seeds, T, burn_in, rec_every = args
+    seeds, T, burn_in, rec_every, tau_V = args
     os.environ['OPENBLAS_NUM_THREADS'] = '1'
     os.environ['OMP_NUM_THREADS'] = '1'
     os.environ['VECLIB_MAXIMUM_THREADS'] = '1'
@@ -101,7 +102,7 @@ def _simulate_chunk(args):
     from spinalsim import generate_W_dale_by_radius
 
     cfg_base = NetworkConfig()
-    neuron = NeuronConfig()
+    neuron = NeuronConfig(tau_V=float(tau_V))
     N = cfg_base.N
     B = len(seeds)
     drives = np.arange(1, 21, dtype=np.float32)
@@ -188,13 +189,14 @@ def _simulate_chunk(args):
     psd_b = psd[:, :, band]
     peak_i = psd_b.argmax(axis=-1)                  # (B, nD)
     peak_freq = freqs_b[peak_i]
-    # Narrowband spectral concentration: power within +/- 0.35 Hz of peak divided by total band power
+    # Narrowband spectral concentration: power within scaled bandwidth of peak divided by total band power
     tot_pow = np.maximum(psd_b.sum(axis=-1), 1e-12)
+    bw = 0.35 * (50.0 / float(tau_V))
     spec_conc = np.empty((B, nD), dtype=np.float64)
     for b in range(B):
         for d in range(nD):
             fp = peak_freq[b, d]
-            nb = np.abs(freqs_b - fp) <= 0.35
+            nb = np.abs(freqs_b - fp) <= bw
             spec_conc[b, d] = psd_b[b, d, nb].sum() / tot_pow[b, d]
 
     # Exact linearized leading Re(lambda_max) at D = 20 for every model in chunk
@@ -210,7 +212,7 @@ def _simulate_chunk(args):
     )
 
 
-def run_benchmark(n_models: int, workers: int, cache_path: str) -> dict:
+def run_benchmark(n_models: int, workers: int, cache_path: str, tau_V: float = 50.0) -> dict:
     t0 = time.time()
     T = 8000       # 8 s total: 2 s transient burn-in + 6 s steady-state analysis window
     burn_in = 2000
@@ -218,10 +220,10 @@ def run_benchmark(n_models: int, workers: int, cache_path: str) -> dict:
 
     all_seeds = list(range(1, n_models + 1))
     chunk_size = 25
-    chunks = [(all_seeds[i:i + chunk_size], T, burn_in, rec_every)
+    chunks = [(all_seeds[i:i + chunk_size], T, burn_in, rec_every, float(tau_V))
               for i in range(0, n_models, chunk_size)]
 
-    print(f'[bench] Running {n_models} random BSG models x 20 drives (D=1..20) = '
+    print(f'[bench] Running {n_models} random BSG models (tau_V={tau_V:g} ms) x 20 drives (D=1..20) = '
           f'{n_models * 20:,} simulations ({T/1000:.0f} s each) on {workers} workers...', flush=True)
 
     results = []
@@ -257,7 +259,7 @@ def run_benchmark(n_models: int, workers: int, cache_path: str) -> dict:
         seed_static = int(data['seeds'][np.argmin(osc_d20)])
 
     ex_seeds = np.array([seed_classic, seed_fast, seed_static], dtype=int)
-    neuron = NeuronConfig()
+    neuron = NeuronConfig(tau_V=float(tau_V))
     ex_R = np.empty((3, 200, T), dtype=np.float32)
     ex_order = np.empty((3, 200), dtype=int)
     ex_nerve_u = np.empty((3, T), dtype=np.float32)
@@ -289,6 +291,7 @@ def run_benchmark(n_models: int, workers: int, cache_path: str) -> dict:
         ex_lam1[k] = complex(data['lam1_re'][idx_m], data['lam1_im'][idx_m])
 
     data.update(
+        tau_V=np.array(float(tau_V)),
         ex_seeds=ex_seeds, ex_R=ex_R, ex_order=ex_order,
         ex_nerve_u=ex_nerve_u, ex_nerve_l=ex_nerve_l,
         ex_sd=ex_sd, ex_freq=ex_freq, ex_lam1=ex_lam1,
@@ -303,7 +306,7 @@ def run_benchmark(n_models: int, workers: int, cache_path: str) -> dict:
 # =============================================================================
 # 2. Publication Benchmark Figure (Single 7-Panel Figure a-g)
 # =============================================================================
-def _draw_bsg_schematic(ax):
+def _draw_bsg_schematic(ax, tau_V: float = 50.0):
     """Balanced E/I network schematic matching Figure 1a (without optogenetic ChR2 subset)."""
     ax.set_xlim(-0.2, 11.4)
     ax.set_ylim(-0.1, 5.4)
@@ -343,12 +346,14 @@ def _draw_bsg_schematic(ax):
     ax.annotate('', xy=(8.75, 3.74), xytext=(6.35, 4.64),
                 arrowprops=dict(arrowstyle='-|>', lw=0.8, color='#333333', shrinkA=0, shrinkB=0))
 
-    ax.text(5.60, 0.25, 'Random Dale $W$ ($W_{\\mathrm{rad}} = 1.0$, $\\tau_V = 50$ ms)',
+    ax.text(5.60, 0.25, f'Random Dale $W$ ($W_{{\\mathrm{{rad}}}} = 1.0$, $\\tau_V = {tau_V:g}$ ms)',
             ha='center', va='center', fontsize=4.55, color='#555555', style='italic')
 
 
-def build_figure(data: dict, out_dir: str):
+def build_figure(data: dict, out_dir: str, tau_V: float = 50.0):
     configure_publication_style()
+    tau_V = float(data['tau_V']) if 'tau_V' in data else float(tau_V)
+    is_custom_tau = abs(tau_V - 50.0) > 1e-3
     drives = data['drives']                  # 1..20
     osc = data['osc_sd']                     # (1000, 20)
     freq = data['peak_freq']                 # (1000, 20)
@@ -403,7 +408,7 @@ def build_figure(data: dict, out_dir: str):
     # =========================================================================
     # Panel a: Original BSG network schematic
     # =========================================================================
-    _draw_bsg_schematic(ax_schem)
+    _draw_bsg_schematic(ax_schem, tau_V=tau_V)
     fig.text(0.139, 0.9728, 'Balanced Sequence Generator (BSG)',
              ha='center', va='baseline', fontsize=6.0, color='#1A1A1A')
 
@@ -621,28 +626,51 @@ def build_figure(data: dict, out_dir: str):
         h.set_alpha(1.0)
 
     # =========================================================================
-    # Panel f: Distribution of oscillation frequencies at D = 20 (rhythmic models)
+    # Panel g: Distribution of oscillation frequencies at D = 20 (rhythmic models)
     # =========================================================================
     rhy_mask = is_rhythmic_20
     f_rhy = freq[rhy_mask, -1]
 
     df = 1.0 / 6.0  # exact FFT bin width for 6 s steady-state window
-    fbins = np.arange(0.5 * df, 12.5 * df, df)
-    ax_f.hist(f_rhy, bins=fbins, color=COL_MAIN, alpha=0.88, edgecolor='white', lw=0.55, zorder=3)
-    ax_f.axvline(np.median(f_rhy), color='#111111', ls='--', lw=0.95,
-                 path_effects=[pe.withStroke(linewidth=1.8, foreground='white')], zorder=5)
+    if is_custom_tau or f_rhy.max() > 2.0:
+        bw_h = 2.0 * df  # 0.333 Hz crisp bins
+        xmax_g = max(8.2, float(np.ceil(f_rhy.max())) + 0.8)
+        fbins = np.arange(0.0, xmax_g + bw_h, bw_h)
+        ax_f.axvspan(6.0, 8.0, color='#7A828C', alpha=0.14, lw=0, zorder=0)
+        ax_f.hist(f_rhy, bins=fbins, color=COL_MAIN, alpha=0.88, edgecolor='white', lw=0.45, zorder=3)
+        ax_f.axvline(np.median(f_rhy), color='#111111', ls='--', lw=0.95,
+                     path_effects=[pe.withStroke(linewidth=1.8, foreground='white')], zorder=5)
+        ax_f.set_xlim(0.0, xmax_g)
+        ax_f.set_xticks([0, 2, 4, 6, 8])
+        ax_f.text(7.0, 0.42, '6–8 Hz\nlicking', transform=ax_f.get_xaxis_transform(),
+                  ha='center', va='center', fontsize=4.5, color='#5A626D', style='italic')
+        in68_pct = 100.0 * np.mean((f_rhy >= 6.0) & (f_rhy <= 8.0))
+        stats_box = (
+            f'Rhythmic ($n={rhy_mask.sum()}$):\n'
+            f'med. = {np.median(f_rhy):.2f} Hz\n'
+            f'mean = {f_rhy.mean():.2f} $\\pm$ {f_rhy.std():.2f} Hz\n'
+            f'max = {f_rhy.max():.2f} Hz\n'
+            f'in 6–8 Hz: {in68_pct:.1f}%'
+        )
+    else:
+        fbins = np.arange(0.5 * df, 12.5 * df, df)
+        ax_f.hist(f_rhy, bins=fbins, color=COL_MAIN, alpha=0.88, edgecolor='white', lw=0.55, zorder=3)
+        ax_f.axvline(np.median(f_rhy), color='#111111', ls='--', lw=0.95,
+                     path_effects=[pe.withStroke(linewidth=1.8, foreground='white')], zorder=5)
+        ax_f.set_xlim(0.0, 2.0)
+        ax_f.set_xticks([0.0, 0.5, 1.0, 1.5, 2.0])
+        stats_box = (
+            f'Rhythmic ($n={rhy_mask.sum()}$):\n'
+            f'med. = {np.median(f_rhy):.2f} Hz\n'
+            f'mean = {f_rhy.mean():.2f} $\\pm$ {f_rhy.std():.2f} Hz\n'
+            f'max = {f_rhy.max():.2f} Hz'
+        )
 
-    ax_f.set_xlim(0.0, 2.0)
-    ax_f.set_xticks([0.0, 0.5, 1.0, 1.5, 2.0])
     ax_f.set_xlabel('Oscillation frequency at $D = 20$ (Hz)', labelpad=2.2)
     ax_f.set_ylabel('Rhythmic networks (count)', labelpad=2.2)
-    ax_f.set_title('Oscillation frequency ($\\tau_V = 50$ ms)', fontsize=6.4, pad=4.5)
-    ax_f.text(0.96, 0.94,
-              f'Rhythmic ($n={rhy_mask.sum()}$):\n'
-              f'med. = {np.median(f_rhy):.2f} Hz\n'
-              f'mean = {f_rhy.mean():.2f} $\\pm$ {f_rhy.std():.2f} Hz\n'
-              f'max = {f_rhy.max():.2f} Hz',
-              transform=ax_f.transAxes, ha='right', va='top', fontsize=4.85, color='#1A1A1A',
+    ax_f.set_title(f'Oscillation frequency ($\\tau_V = {tau_V:g}$ ms)', fontsize=6.4, pad=4.5)
+    ax_f.text(0.96, 0.94, stats_box,
+              transform=ax_f.transAxes, ha='right', va='top', fontsize=4.75, color='#1A1A1A',
               bbox=dict(boxstyle='round,pad=0.24', fc='white', alpha=0.92, ec='#CCCCCC', lw=0.45))
 
     # Panel letters a-g
@@ -654,15 +682,18 @@ def build_figure(data: dict, out_dir: str):
     add_panel_label_xy(fig, 0.376, 0.342, 'f')
     add_panel_label_xy(fig, 0.680, 0.342, 'g')
 
-    pdf_path = os.path.join(out_dir, 'BSG_1000_model_benchmark.pdf')
-    png_path = os.path.join(out_dir, 'BSG_1000_model_benchmark.png')
+    stem = f'BSG_1000_model_benchmark_tau{int(round(tau_V))}' if is_custom_tau else 'BSG_1000_model_benchmark'
+    pdf_path = os.path.join(out_dir, f'{stem}.pdf')
+    png_path = os.path.join(out_dir, f'{stem}.png')
     fig.savefig(pdf_path, dpi=600)
     fig.savefig(png_path, dpi=600)
     plt.close(fig)
     print(f'[plot] Saved {pdf_path} and {png_path}', flush=True)
 
 
-def save_stats_and_caption(data: dict, out_dir: str):
+def save_stats_and_caption(data: dict, out_dir: str, tau_V: float = 50.0):
+    tau_V = float(data['tau_V']) if 'tau_V' in data else float(tau_V)
+    is_custom_tau = abs(tau_V - 50.0) > 1e-3
     drives = data['drives']
     osc = data['osc_sd']
     freq = data['peak_freq']
@@ -675,16 +706,17 @@ def save_stats_and_caption(data: dict, out_dir: str):
     rhy20 = osc20 >= 2.0
     str20 = osc20 >= 5.0
     f_rhy = freq[rhy20, -1]
-    f_hopf = (1.2 * data['lamc_im'][rhy20]) / (2.0 * np.pi * 0.050)
+    f_hopf = (1.2 * data['lamc_im'][rhy20]) / (2.0 * np.pi * (tau_V * 1e-3))
     rho_f, _ = spearmanr(f_hopf, f_rhy)
 
     d_th = np.array([drives[np.where(osc[m] >= 2.0)[0][0]] for m in range(n_models) if np.any(osc[m] >= 2.0)])
     p25_20, p50_20, p75_20 = np.percentile(osc20, [25, 50, 75])
     p25_c, p50_c, p75_c = np.percentile(osc20[is_cplx], [25, 50, 75])
     p25_r, p50_r, p75_r = np.percentile(osc20[is_real], [25, 50, 75])
+    in68 = (f_rhy >= 6.0) & (f_rhy <= 8.0)
 
     lines = [
-        f'=== Original BSG 1,000-Model Benchmark Summary (N=200, C=0.1, g=1, W_radius=1, tau_V=50 ms, D=1..20) ===',
+        f'=== Original BSG 1,000-Model Benchmark Summary (N=200, C=0.1, g=1, W_radius=1, tau_V={tau_V:g} ms, D=1..20) ===',
         f'Total models: {n_models} | Complex leading lambda_1: {is_cplx.sum()} ({100*is_cplx.mean():.1f}%) | '
         f'Purely real leading lambda_1: {is_real.sum()} ({100*is_real.mean():.1f}%)',
         f'At D = 20:',
@@ -699,7 +731,7 @@ def save_stats_and_caption(data: dict, out_dir: str):
         f'range = {d_th.min()}-{d_th.max()}',
         f'  Oscillation frequency at D = 20 (rhythmic models, n={rhy20.sum()}): '
         f'median = {np.median(f_rhy):.2f} Hz, mean = {f_rhy.mean():.2f}+/-{f_rhy.std():.2f} Hz, '
-        f'max = {f_rhy.max():.2f} Hz; Spearman vs Hopf pred rho = {rho_f:.3f}',
+        f'max = {f_rhy.max():.2f} Hz, in 6-8 Hz: {in68.sum()}/{rhy20.sum()} ({100*in68.mean():.1f}%); Spearman vs Hopf pred rho = {rho_f:.3f}',
         '',
         'Archetypes (D = 20):',
     ]
@@ -724,28 +756,29 @@ def save_stats_and_caption(data: dict, out_dir: str):
     ex_sd = data['ex_sd']
     ex_freq = data['ex_freq']
 
-    # Write official markdown caption (.md as requested)
-    md_caption = f"""**Fig. 1 | Characterization of oscillation amplitude, fixed-point failures, and oscillation frequency across 1,000 random realizations of the original BSG model.**
+    tau_note = f' (with $\\tau_V = {tau_V:g}$ ms)' if is_custom_tau else ''
+    md_caption = f"""**Characterization of oscillation amplitude, fixed-point failures, and oscillation frequency across 1,000 random realizations of the original BSG model{tau_note}.**
 
-**a**, Schematic of the original Balanced Sequence Generator (BSG; Lindén et al., 2022): a sparse random Dale-law recurrent network ($N = 200$: 100 excitatory [E], 100 inhibitory [I]; pairwise connection probability $C = 0.1$, inhibitory-to-excitatory weight ratio $g = 1.0$, nominal spectral radius $W_{{\\mathrm{{rad}}}} = 1.0$, $\\tau_V = 50$ ms, transfer-function midpoint $V_{{\\mathrm{{th}}}} = 20$, gain $= 1.2$, $f_{{\\max}} = 50$ sp/s above midpoint, noise $= 4.0$) driven by uniform global tonic drive $D = 1\\text{{–}}20$.
+**a**, Schematic of the Balanced Sequence Generator (BSG; Lindén et al., 2022) with $\\tau_V = {tau_V:g}$ ms: a sparse random Dale-law recurrent network ($N = 200$: 100 excitatory [E], 100 inhibitory [I]; pairwise connection probability $C = 0.1$, inhibitory-to-excitatory weight ratio $g = 1.0$, nominal spectral radius $W_{{\\mathrm{{rad}}}} = 1.0$, $\\tau_V = {tau_V:g}$ ms, transfer-function midpoint $V_{{\\mathrm{{th}}}} = 20$, gain $= 1.2$, $f_{{\\max}} = 50$ sp/s above midpoint, noise $= 4.0$) driven by uniform global tonic drive $D = 1\\text{{–}}20$.
 
-**b**, Population oscillation amplitude—quantified as the mean temporal standard deviation (s.d.) of neuronal firing rate in spikes per second (sp/s) across all $N = 200$ neurons over a 6 s steady-state window after 2 s burn-in—as a function of uniform global tonic drive $D = 1\\text{{–}}20$ across $n = 1{{,}}000$ independent random BSG networks. Note that temporal rate s.d. (sp/s) measures oscillation amplitude, whereas oscillation frequency (cycles per second, Hz) is shown separately in **d** and **g**. Solid black curve with markers shows the overall median across all 1,000 networks (reaching {p50_20:.2f} sp/s at $D = 20$); solid red and solid blue curves show the medians of networks with complex leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational dominant mode; $n = {is_cplx.sum()}$, {100*is_cplx.mean():.1f}%) versus purely real leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational dominant mode; $n = {is_real.sum()}$, {100*is_real.mean():.1f}%); dashed amber curve marks the original reference network (`seed = 1`); horizontal dashed grey line marks the 2 sp/s rhythmicity threshold.
+**b**, Population oscillation amplitude—quantified as the mean temporal standard deviation (s.d.) of neuronal firing rate in spikes per second (sp/s) across all $N = 200$ neurons over a 6 s steady-state window after 2 s burn-in—as a function of uniform global tonic drive $D = 1\\text{{–}}20$ across $n = 1{{,}}000$ independent random BSG networks. Solid black curve with markers shows the overall median across all 1,000 networks (reaching {p50_20:.2f} sp/s at $D = 20$); solid red and solid blue curves show the medians of networks with complex leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational dominant mode; $n = {is_cplx.sum()}$, {100*is_cplx.mean():.1f}%) versus purely real leading eigenvalues ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational dominant mode; $n = {is_real.sum()}$, {100*is_real.mean():.1f}%); dashed amber curve marks the original reference network (`seed = 1`); horizontal dashed grey line marks the 2 sp/s rhythmicity threshold.
 
-**c**, Percentage of random networks exhibiting rhythmic firing (temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, solid black; strong rhythm $\\mathrm{{s.d.}} \\ge 5$ sp/s, dashed grey) across $D = 1\\text{{–}}20$. At $D = 20$, {100*rhy20.mean():.1f}% ({rhy20.sum()}/1,000) of all networks oscillate above 2 sp/s and {100*str20.mean():.1f}% ({str20.sum()}/1,000) exceed 5 sp/s: {100*(osc20[is_cplx]>=2).mean():.1f}% of complex-$\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 \\neq 0$, rotational) networks oscillate (red) versus only {100*(osc20[is_real]>=2).mean():.1f}% of real-$\\lambda_1$ ($\\mathrm{{Im}}\\,\\lambda_1 = 0$, non-rotational) networks (blue). Inset: distribution of onset tonic drive $D_{{\\mathrm{{th}}}}$ (first drive with temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, $n = {d_th.size}$ networks; median $D_{{\\mathrm{{th}}}} = {np.median(d_th):.0f}$).
+**c**, Percentage of random networks exhibiting rhythmic firing (temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, solid black; strong rhythm $\\mathrm{{s.d.}} \\ge 5$ sp/s, dashed grey) across $D = 1\\text{{–}}20$. At $D = 20$, {100*rhy20.mean():.1f}% ({rhy20.sum()}/1,000) of all networks oscillate above 2 sp/s and {100*str20.mean():.1f}% ({str20.sum()}/1,000) exceed 5 sp/s: {100*(osc20[is_cplx]>=2).mean():.1f}% of complex-$\\lambda_1$ networks oscillate (red) versus {100*(osc20[is_real]>=2).mean():.1f}% of real-$\\lambda_1$ networks (blue). Inset: distribution of onset tonic drive $D_{{\\mathrm{{th}}}}$ (first drive with temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s, $n = {d_th.size}$ networks; median $D_{{\\mathrm{{th}}}} = {np.median(d_th):.0f}$).
 
-**d**, Representative phase-sorted population firing-rate rasters (top, in sp/s) and antagonist flexor/extensor motor-nerve readouts (bottom; shared scale, 2–8 s steady state) at $D = 20$ illustrating three dynamical archetypes, with coloured dots following each title indicating membership in the groups from **b** and **c** (red: complex $\\lambda_1$; grey: strong rhythm $\\mathrm{{s.d.}} \\ge 5$ sp/s; amber: reference `seed = 1`; blue: real $\\lambda_1$): the classic reference oscillator (`seed = {ex_seeds[0]}`, $\\lambda_1 = {ex_lam1[0].real:.2f} \\pm {abs(ex_lam1[0].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[0]:.2f}$ sp/s, oscillation frequency $f = {ex_freq[0]:.2f}$ Hz), a faster complex-mode oscillator (`seed = {ex_seeds[1]}`, $\\lambda_1 = {ex_lam1[1].real:.2f} \\pm {abs(ex_lam1[1].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[1]:.2f}$ sp/s, $f = {ex_freq[1]:.2f}$ Hz), and a purely real leading-eigenvalue realization trapped in a static non-oscillatory fixed point (`seed = {ex_seeds[2]}`, $\\lambda_1 = {ex_lam1[2].real:.2f}$, amplitude $\\mathrm{{s.d.}} = {ex_sd[2]:.2f}$ sp/s).
+**d**, Representative phase-sorted population firing-rate rasters (top, in sp/s) and antagonist flexor/extensor motor-nerve readouts (bottom; shared scale, 2–8 s steady state) at $D = 20$ illustrating three dynamical archetypes: the classic reference oscillator (`seed = {ex_seeds[0]}`, $\\lambda_1 = {ex_lam1[0].real:.2f} \\pm {abs(ex_lam1[0].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[0]:.2f}$ sp/s, oscillation frequency $f = {ex_freq[0]:.2f}$ Hz), a faster complex-mode oscillator (`seed = {ex_seeds[1]}`, $\\lambda_1 = {ex_lam1[1].real:.2f} \\pm {abs(ex_lam1[1].imag):.2f}i$, amplitude $\\mathrm{{s.d.}} = {ex_sd[1]:.2f}$ sp/s, $f = {ex_freq[1]:.2f}$ Hz), and a purely real leading-eigenvalue realization trapped in a static non-oscillatory fixed point (`seed = {ex_seeds[2]}`, $\\lambda_1 = {ex_lam1[2].real:.2f}$, amplitude $\\mathrm{{s.d.}} = {ex_sd[2]:.2f}$ sp/s).
 
 **e**, Leading connectivity eigenvalue $(\\mathrm{{Re}}\\,\\lambda_1, |\\mathrm{{Im}}\\,\\lambda_1|)$ of each of the 1,000 random matrices $W$, coloured by temporal rate s.d. (sp/s) at $D = 20$. Networks whose rightmost eigenvalue lands on the real axis ($\\mathrm{{Im}}\\,\\lambda_1 = 0$) predominantly undergo a non-oscillatory pitchfork-like instability rather than a Hopf oscillation.
 
-**f**, Temporal firing-rate s.d. (oscillation amplitude, sp/s) versus spatial s.d. of time-averaged neuronal rates (sp/s) at $D = 20$, separating true rhythmic oscillators (high temporal s.d.) from static heterogeneous fixed-point states (low temporal s.d. $< 2$ sp/s but elevated spatial rate s.d., median {np.median(sp_sd[is_real, -1]):.2f} sp/s among real-$\\lambda_1$ networks).
+**f**, Temporal firing-rate s.d. (oscillation amplitude, sp/s) versus spatial s.d. of time-averaged neuronal rates (sp/s) at $D = 20$, separating true rhythmic oscillators (high temporal s.d.) from static heterogeneous fixed-point states (low temporal s.d. $< 2$ sp/s, median spatial s.d. {np.median(sp_sd[is_real, -1]):.2f} sp/s among real-$\\lambda_1$ networks).
 
-**g**, Distribution of simulated peak oscillation frequencies (cycles per second, Hz; 0.167 Hz FFT bin width) at $D = 20$ across all rhythmic BSG networks ($n = {rhy20.sum()}$, temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s); vertical dashed line marks the median. Because $\\tau_V = 50$ ms and random Dale matrices yield modest $|\\mathrm{{Im}}\\,\\lambda_1|$, the original BSG model oscillates strictly in a slow regime (median {np.median(f_rhy):.2f} Hz, mean {f_rhy.mean():.2f} $\\pm$ {f_rhy.std():.2f} Hz, maximum {f_rhy.max():.2f} Hz across all 1,000 models), never approaching fast mammalian licking frequencies (6–8 Hz).
+**g**, Distribution of simulated peak oscillation frequencies (cycles per second, Hz) at $D = 20$ across all rhythmic BSG networks ($n = {rhy20.sum()}$, temporal rate $\\mathrm{{s.d.}} \\ge 2$ sp/s; $\\tau_V = {tau_V:g}$ ms); vertical dashed line marks the median. Even with $\\tau_V = {tau_V:g}$ ms, unstructured random Dale matrices yield modest $|\\mathrm{{Im}}\\,\\lambda_1|$ and broad frequency scatter (median {np.median(f_rhy):.2f} Hz, mean {f_rhy.mean():.2f} $\\pm$ {f_rhy.std():.2f} Hz, maximum {f_rhy.max():.2f} Hz; {in68.sum()}/{rhy20.sum()} = {100*in68.mean():.1f}% in 6–8 Hz).
 """
-    with open(os.path.join(out_dir, 'BSG_1000_model_benchmark_caption.md'), 'w') as fh:
+    stem = f'BSG_1000_model_benchmark_tau{int(round(tau_V))}' if is_custom_tau else 'BSG_1000_model_benchmark'
+    with open(os.path.join(out_dir, f'{stem}_caption.md'), 'w') as fh:
         fh.write(md_caption)
 
 
-def run(n_models: int = 1000, workers: int = 8, out_dir: str = DEFAULT_OUT,
+def run(n_models: int = 1000, workers: int = 8, tau_v: float = 50.0, out_dir: str = DEFAULT_OUT,
         plot_only: bool = False, recompute: bool = False, **_):
     os.makedirs(out_dir, exist_ok=True)
     cache_path = os.path.join(out_dir, 'benchmark_1000_cache.npz')
@@ -754,9 +787,9 @@ def run(n_models: int = 1000, workers: int = 8, out_dir: str = DEFAULT_OUT,
         npz = np.load(cache_path, allow_pickle=False)
         data = {k: npz[k] for k in npz.files}
     else:
-        data = run_benchmark(n_models, workers, cache_path)
-    save_stats_and_caption(data, out_dir)
-    build_figure(data, out_dir)
+        data = run_benchmark(n_models, workers, cache_path, tau_V=tau_v)
+    save_stats_and_caption(data, out_dir, tau_V=tau_v)
+    build_figure(data, out_dir, tau_V=tau_v)
 
 
 if __name__ == '__main__':

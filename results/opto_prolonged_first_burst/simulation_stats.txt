@@ -1,0 +1,43 @@
+=== Prolonged First-Burst BSG-opto Model Summary (Unmodified Original BSG) ===
+Network: N=200 (100E/100I), C=0.1, g=1, W_radius=1, tau_V=50 ms, seed=1
+Optogenetics: 10% E (n=10) drawn from Extensor phase sector (±60 deg around -pi/2), phase coherence R=0.863
+Adapting drive: I_max=140, ss_frac=0.14 (I_ss=19.6), tau_adapt=950 ms, laser 1-9 s (T=11 s)
+
+Representative examples (Panels b-d, steady window 4-9 s):
+  Rest D=0 + laser   : steady unlit SD = 0.42 sp/s, Re(lam) = 0.60, no rhythm
+  Near D=12 + laser  : steady unlit SD = 6.02 sp/s, Re(lam) = 1.05, f = 0.68 Hz
+    Ext bursts (ms)  : [2078, 615, 641, 723] (1st/steady = 3.15x)
+    Flex bursts (ms) : [585, 524, 562]
+  Reference D=20     : steady unlit SD = 8.46 sp/s, Re(lam) = 1.11, f = 0.58 Hz
+
+Panel f — Burst-by-burst settling (30 independent noise trials, seconds):
+  This model (D=12, n=27/30): B1=2.10+/-0.05s, B2=0.52+/-0.11s, B3=0.61+/-0.05s, B4=0.66+/-0.05s | B1/B2-4 = 3.55+/-0.35x
+  Fig. 1 base (D=12, n=30/30): B1=0.45+/-0.11s, B2=0.74+/-0.04s, B3=0.75+/-0.03s, B4=0.77+/-0.03s | B1/B2-4 = 0.60+/-0.14x
+  Ref. D=20   (n=30/30): B1=0.58+/-0.10s, B2=0.66+/-0.02s, B3=0.67+/-0.02s, B4=0.68+/-0.02s | B1/B2-4 = 0.87+/-0.15x
+
+Panel g — Peak photocurrent I_max tuning at fixed plateau I_ss = 19.6 (n=15 trials each):
+  I_max=   30: B1=0.64+/-0.01 s | B2-4=0.71+/-0.02 s | ratio=0.90x
+  I_max=   50: B1=0.74+/-0.01 s | B2-4=0.60+/-0.05 s | ratio=1.23x
+  I_max=   70: B1=0.82+/-0.01 s | B2-4=0.59+/-0.04 s | ratio=1.41x
+  I_max=   90: B1=0.92+/-0.02 s | B2-4=0.60+/-0.03 s | ratio=1.54x
+  I_max=  110: B1=1.32+/-0.42 s | B2-4=0.57+/-0.06 s | ratio=2.32x
+  I_max=  125: B1=2.03+/-0.04 s | B2-4=0.51+/-0.09 s | ratio=4.00x
+  I_max=  135: B1=2.08+/-0.05 s | B2-4=0.57+/-0.09 s | ratio=3.63x
+  I_max=  140: B1=2.12+/-0.05 s | B2-4=0.57+/-0.06 s | ratio=3.74x
+  I_max=  150: B1=2.24+/-0.13 s | B2-4=0.58+/-0.05 s | ratio=3.88x
+  I_max=  160: B1=2.29+/-0.11 s | B2-4=0.52+/-0.09 s | ratio=4.36x
+
+Adaptation timescale tau_adapt sweep at I_max=140, ss=0.14 (n=10 trials each):
+  tau_adapt=  50 ms: B1=0.59 s | B2-4=0.73 s | ratio=0.81x
+  tau_adapt= 150 ms: B1=0.66 s | B2-4=0.73 s | ratio=0.90x
+  tau_adapt= 300 ms: B1=0.76 s | B2-4=0.65 s | ratio=1.16x
+  tau_adapt= 500 ms: B1=0.89 s | B2-4=0.56 s | ratio=1.60x
+  tau_adapt= 700 ms: B1=1.04 s | B2-4=0.59 s | ratio=1.77x
+  tau_adapt= 800 ms: B1=1.92 s | B2-4=0.54 s | ratio=3.53x
+  tau_adapt= 950 ms: B1=2.13 s | B2-4=0.53 s | ratio=4.04x
+  tau_adapt=1100 ms: B1=2.42 s | B2-4=0.50 s | ratio=4.83x
+
+100-subset phase-biased (±60 deg) population check:
+  Rest D=0  : steady unlit SD = 0.48+/-0.24 sp/s, rhythmic (>=2 sp/s): 0/100 (0%)
+  Near D=12 : rhythmic (>=2 sp/s): 22/100 | >=3 measurable Ext bursts: 17 | prolonged (>=1.5x): 9/17 (53%)
+    Median B1 = 0.88 s, median steady B2-4 = 0.53 s, median ratio = 1.58x (IQR 1.14-2.43x)

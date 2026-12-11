@@ -1,0 +1,28 @@
+=== Post-Offset Persistence & Tonic-Drive Ramp Comparison (Original vs. Licking BSG) ===
+Original BSG: N=200, C=0.10, tau_V=50 ms, lam1=0.978+0.205j, static D_th=13.26
+Licking  BSG: N=400, C=0.15, alpha=0.50, psi=40 deg, tau_V=18 ms, lam1=0.991+0.852j, static D_th=12.97
+
+1. 30-Network Population Step-Off Persistence (D = 20 -> 0):
+  Original BSG (30 complex rhythmic nets): t_50% = 61 ms (IQR 44-75), t(|z|<2) = 120 ms (IQR 94-133), extra cycles = 0.04 (IQR 0.03-0.06)
+  Licking  BSG (30 networks)             : t_50% = 21 ms (IQR 19-23), t(|z|<2) = 58 ms (IQR 53-62), extra cycles = 0.26 (IQR 0.24-0.28)
+
+2. Critical Slowing Down across D_post (seed=1, n=20 trials each):
+  20-> 0.0 | Orig:    129+/-  15 ms (0.05 cyc) | Lick:     60+/-   6 ms (0.28 cyc)
+  20-> 6.0 | Orig:    249+/-  25 ms (0.11 cyc) | Lick:    115+/-   7 ms (0.63 cyc)
+  20->10.0 | Orig:    485+/-  90 ms (0.26 cyc) | Lick:    252+/-  15 ms (1.61 cyc)
+  20->11.0 | Orig:    634+/- 131 ms (0.31 cyc) | Lick:    377+/-  17 ms (2.53 cyc)
+  20->12.0 | Orig:    885+/- 189 ms (0.49 cyc) | Lick:    778+/- 100 ms (5.50 cyc)
+  20->12.5 | Orig:   1164+/- 205 ms (0.67 cyc) | Lick:   1932+/- 399 ms (14.10 cyc)
+
+3. Step (0 -> 20) Onset Latency (n=20 trials, time to |z| >= 2.5 sp/s):
+  Original BSG: 697+/-212 ms
+  Licking  BSG: 228+/-42 ms
+
+4. Ramp Up & Down (0 -> 20 -> 0) Dynamic Hysteresis vs Ramp Duration (n=15 trials each):
+  T_ramp= 0.25 s | Orig: D_on=20.00, D_off= 0.45 (dD=+19.55) | Lick: D_on=20.00, D_off= 3.80 (dD=+16.20)
+  T_ramp= 0.50 s | Orig: D_on=20.00, D_off= 3.58 (dD=+16.42) | Lick: D_on=19.85, D_off= 6.73 (dD=+13.11)
+  T_ramp= 1.00 s | Orig: D_on=20.00, D_off= 6.93 (dD=+13.07) | Lick: D_on=18.30, D_off= 8.70 (dD=+9.60)
+  T_ramp= 2.00 s | Orig: D_on=19.63, D_off= 9.80 (dD=+9.83) | Lick: D_on=16.58, D_off=10.08 (dD=+6.50)
+  T_ramp= 3.00 s | Orig: D_on=18.65, D_off=10.84 (dD=+7.80) | Lick: D_on=15.52, D_off=10.66 (dD=+4.86)
+  T_ramp= 6.00 s | Orig: D_on=16.47, D_off=11.86 (dD=+4.61) | Lick: D_on=14.61, D_off=11.36 (dD=+3.24)
+  T_ramp=12.00 s | Orig: D_on=15.40, D_off=12.39 (dD=+3.01) | Lick: D_on=13.82, D_off=11.85 (dD=+1.98)
